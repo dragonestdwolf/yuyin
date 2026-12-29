@@ -4,14 +4,14 @@
 
 # Yuyin · FreeClip 2 Edition
 
-**Self-hosted AI voice memory for HUAWEI FreeClip 2 earbuds (and the original Omi pendant). Your voice stays local.**
+**Turn the HUAWEI FreeClip 2 earbuds you already wear into a self-hosted, all-day AI voice memory. No soldering, no extra pendant, and your voice never leaves your machine.**
 
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0f1012?style=flat-square"></a>
 <img alt="iPhone, iOS 17+" src="https://img.shields.io/badge/iPhone-iOS%2017%2B-0f1012?style=flat-square&logo=apple">
 <img alt="Server: macOS or Linux" src="https://img.shields.io/badge/server-macOS%20%7C%20Linux-0f1012?style=flat-square">
-<img alt="Hardware: FreeClip 2 | Omi DevKit 1" src="https://img.shields.io/badge/hardware-FreeClip%202%20%7C%20Omi%20DevKit%201-0f1012?style=flat-square">
+<img alt="Hardware: HUAWEI FreeClip 2" src="https://img.shields.io/badge/earbuds-HUAWEI%20FreeClip%202-0f1012?style=flat-square">
 
-[FreeClip 2 Notes](FREECLIP.md) · [Quick start](#quick-start) · [What you need](#what-you-need) · [FAQ](#faq) · [中文](README.zh-CN.md)
+[Quick Start](#quick-start) · [Daily Guide](#daily-guide) · [Sync & AI](#sync-options) · [FAQ](#faq) · [Technical Notes](FREECLIP.md) · [简体中文](README.zh-CN.md)
 
 <br>
 
@@ -24,197 +24,198 @@
 
 <img src="docs/media/freeclip-widget.png" width="320" alt="iOS Home Screen Widget with 3D FreeClip 2 case, live timer and battery">
 
-<sub>Built-in demo data screenshots on iPhone — people and events are fictional. Forked from <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a> with FreeClip 2 HFP capture, auto-resume after calls/media, 3D case UI, Home Screen widget, BLE battery reading and wired USB sync. See <a href="FREECLIP.md">FREECLIP.md</a>.</sub>
+<sub>Built-in demo data screenshots on iPhone — people and events are fictional. Based on <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a>, redesigned around HUAWEI FreeClip 2 direct capture, dark Apple-native SwiftUI, 3D charging case interaction, Home Screen widget, BLE battery reading, and wired USB sync.</sub>
 
 </div>
 
-Yuyin (余音, "the sound that lingers") turns a small open-hardware pendant into an all-day recorder for your own life. It listens, your iPhone relays the audio to **a computer in your home**, and that computer transcribes it locally, works out who was speaking and, only if you want, asks an AI to turn the day into a short story: what you did, where the stress was, what went well, and the ideas you said out loud.
+**Yuyin (余音, "the sound that lingers")** turns the **HUAWEI FreeClip 2** earbuds you already wear every day into a private, local-first voice memory system. Your earbuds capture audio through your iPhone, your iPhone caches and syncs it to **your own Mac or Linux machine**, and local speech models transcribe it, identify your voice, and optionally ask an AI of your choice to distill your day into a narrative timeline, reflections, and sparks.
 
 > [!NOTE]
-> A one-person project in active development. My own pendant runs on it, and it still has rough edges. If you build one and get stuck, [open a build-help issue](https://github.com/leemingynng-create/yuyin/issues/new?template=build_help.yml). Every report makes this guide better.
+> No custom PCB, no soldering, no 3D-printed case required. If you run into any trouble setting this up, [open an issue](https://github.com/dragonestdwolf/yuyin/issues/new/choose).
 
-## Features
+## Highlights
 
-- **Local first.** Speech-to-text, speaker recognition and sound tagging run on your own Mac or Linux box (Qwen3-ASR and SenseVoice through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)). No account, no cloud.
-- **AI is optional, and yours to choose.** None, your Claude API key, the Claude Code you're already logged into, or any OpenAI-compatible endpoint, including a fully offline [Ollama](https://ollama.com).
-- **An encrypted pendant.** The firmware adds Bluetooth LE Secure Connections and "one pendant, one phone", so a stranger nearby can't connect to it and listen in.
-- **Honest about gaps.** Today shows where nothing was recorded instead of guessing, and X-Ray shows the coverage and quotes behind each summary.
-- **Context, not just words.** Place, walking or driving, calendar titles and Apple Watch heart rate are lined up with what was said, to split the day into scenes.
-- **English and 简体中文.** The app follows your iPhone, or pick one in Settings → Language. The server writes AI text in the language you choose.
+- **Zero extra hardware.** Uses your everyday **HUAWEI FreeClip 2** over Bluetooth HFP with live 10 ms Opus encoding on iPhone (`~10.4 MB/hour`). Still keeps optional support for the original Omi DevKit 1 pendant in the top-right source switcher.
+- **Auto-pause & auto-resume.** Safely pauses and seals the current audio chunk when a phone call comes in or when you play music/videos, then automatically resumes recording once the call or media ends. Never silently falls back to the iPhone microphone if the earbuds disconnect.
+- **Apple-native dark UI + 3D case + Widget.** Unified pure-black 4-tab layout (`Record / Today / Ideas / Settings`), a 31-frame 3D FreeClip 2 case that opens on tap with gentle ear chimes, and iOS Home Screen widgets showing live state, timer, and earbud battery.
+- **Local-first speech & speaker ID.** Runs Qwen3-ASR + SenseVoice + 3D-Speaker locally on your Mac or Linux box via [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). No cloud account, no subscription required.
+- **Flexible sync.** Works over home Wi-Fi, Tailscale when away, or a **wired USB local tunnel** (`tools/usb_sync.py`) when you are on public Wi-Fi or prefer not to expose any LAN port.
+- **AI is optional and yours to choose.** Use `none` (pure local transcripts), Claude, any OpenAI-compatible endpoint (DeepSeek, OpenAI, etc.), or fully offline [Ollama](https://ollama.com). Only finished text is sent — raw audio never leaves your machine.
 
 ## How it works
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture-en-dark.svg">
-    <img src="docs/media/architecture-en-light.svg" width="480" alt="Pendant, over encrypted Bluetooth, to the iPhone app; over HTTPS to the home server and speech service in your home; optionally, finished text only, to an AI of your choice">
+    <img src="docs/media/architecture-en-light.svg" width="480" alt="HUAWEI FreeClip 2 over Bluetooth HFP to iPhone app with live Opus encoding; synced via Wi-Fi, wired USB tunnel or Tailscale to your local server and speech service; optionally finished text only to your AI">
   </picture>
 </p>
 
-The pendant streams Opus audio to your phone. The phone keeps every chunk on disk until your server confirms it, so nothing is lost while you're out of range. At home, the server splits speech into sentences, the speech service transcribes them and recognizes the voices you've taught it, and the day is assembled into scenes. Only finished text ever goes to an AI, and only if you set one up.
+1. **FreeClip 2 → iPhone:** Continuous Bluetooth HFP audio is encoded into 10-second Opus chunks on-device and stored locally until your server confirms receipt.
+2. **iPhone → Home Server:** Chunks and optional context (place, motion, calendar titles) upload automatically over Wi-Fi, USB cable, or Tailscale.
+3. **Local Server → Speech Service:** Your Mac or Linux box splits speech into sentences, transcribes locally with Qwen3-ASR / SenseVoice, and tags speakers using your enrolled voiceprint.
+4. **Optional AI:** Finished segment transcripts (never audio) are summarized into your **Today** timeline and **Ideas** sparks.
 
 ## What you need
 
-<p align="center">
-  <img src="docs/media/pendant-real.jpg" width="380" alt="The real pendant with the lid off: XIAO board on top, battery underneath, a slide switch on the side">
-  <img src="docs/media/pendant-render.jpg" width="380" alt="Exploded view of the same parts: case, XIAO nRF52840 Sense, slide switch, 250 mAh LiPo battery">
-</p>
-<p align="center"><sub>Left: my pendant with the lid off. Right: a render of the same parts.</sub></p>
-
-| | What | Notes |
+| Item | Requirement | Notes |
 |---|---|---|
-| **Pendant** | An [Omi DevKit 1](https://github.com/BasedHardware/omi), or build one: Seeed Studio **XIAO nRF52840 Sense**, a 3.7 V LiPo (~250 mAh), a slide switch and a 3D-printed case | It must be the *Sense* board, which has the microphone. A little soldering on the battery leads. [Parts and assembly →](hardware/README.md) |
-| **Home computer** | A Mac (Apple Silicon recommended) or a Linux box that stays on | About 1.3 GB of models, downloaded once; fully offline after that. |
-| **iPhone** | iOS 17 or later, and a Mac with Xcode to install the app | A free Apple ID is enough to sign it. |
-| Optional | An Apple Watch; an AI provider | Heart rate and sleep; the narrative, insights and sparks. |
+| **Earbuds** | **HUAWEI FreeClip 2** (paired with your iPhone) | Works with any custom Bluetooth name. Other Bluetooth HFP earbuds also work for recording, while BLE battery & 3D case visuals are tailored for FreeClip 2. |
+| **iPhone** | iOS 17 or later | Built and installed with your own Apple ID via Xcode (a free Apple ID works). |
+| **Local Computer** | A Mac (Apple Silicon recommended, 8 GB min / 16 GB ideal) or Linux (Debian/Ubuntu with systemd) | Downloads ~1.3 GB of local speech models once; runs fully offline afterwards. |
+| **Optional** | An AI provider; Apple Watch | AI adds narrative summaries & sparks; Apple Watch adds heart rate/sleep context. |
 
 ## Quick start
 
-**1. Home server.** One command, about 10 minutes.
+### Step 1: Deploy the local server (~10 min)
 
 ```sh
-git clone https://github.com/leemingynng-create/yuyin && cd yuyin
+git clone https://github.com/dragonestdwolf/yuyin.git && cd yuyin
 ./setup.sh
 ```
 
-It asks a few questions (language, where to keep data, whether to use AI), installs two background services and finishes by printing a **pairing QR code**. On a fresh Debian or Ubuntu, install the basics first: `sudo apt install -y git python3-venv libopus0 bzip2 curl`.
+On a fresh Debian/Ubuntu box, install the base packages first:
+`sudo apt install -y git python3-venv libopus0 bzip2 curl`
 
-**2. iPhone app.** Builds with your own Apple ID.
+`./setup.sh` sets up `.venv`, downloads the ~1.3 GB local speech models once, asks for your language / data directory / AI preference, registers two background services (`yuyin-server` on `:4450` and `yuyin-asr` on `127.0.0.1:4411`), and prints a **pairing QR code**.
+
+Verify everything is healthy:
 
 ```sh
-cd app/ios && ./configure.sh     # finds your Apple team, writes a private config, opens Xcode
+.venv/bin/python server/yuyin_server.py doctor
 ```
 
-Pick your iPhone in Xcode and press ▶. Then scan the QR code from step 1 with the iPhone camera and tap "Open in Yuyin".
+### Step 2: Build and install the iPhone app (~5 min)
 
-**3. Pendant.** Flash `firmware/prebuilt/yuyin-1.0.4-yy5.uf2` (double-tap the reset button, then drag the file onto the `XIAO-SENSE` drive). Open the app: it finds the pendant and iOS asks to pair once. Details in [firmware/](firmware/README.md).
+On your Mac (requires [Xcode](https://apps.apple.com/app/xcode/id497799835) and an Apple ID):
 
-**No pendant yet?** Long-press the title on **Today** for one second to load the demo day, or send a WAV file through your server with `.venv/bin/python tools/phone_sim.py --wav file.wav`.
+```sh
+cd app/ios && ./configure.sh
+```
+
+- If a free Apple ID cannot sign HealthKit, run `./configure.sh --no-health`.
+- In Xcode, select your connected iPhone at the top and press **▶ (Run)**.
+- First-time install on iPhone:
+  1. Enable **Settings → Privacy & Security → Developer Mode**.
+  2. Trust your developer profile under **Settings → General → VPN & Device Management**.
+  3. Open the iPhone Camera, scan the pairing QR code printed in Step 1, and tap **Open in Yuyin**.
+
+> **Want to preview the UI first?** Open **Settings → Browse Demo Data** to explore the full 4-tab experience with built-in sample data before setting up a server.
+
+### Step 3: Start recording with FreeClip 2
+
+1. Put on your **FreeClip 2** and make sure it is connected to your iPhone.
+2. Open **Yuyin → Record** and tap the **3D charging case** (or tap **Start Recording**).
+3. The first time you start, pick your FreeClip 2 from the Bluetooth HFP input list. The app remembers it automatically from then on.
+4. You'll hear a soft chime in your earbuds as the 3D case opens and recording begins.
+
+## Daily guide
+
+- **Enroll your voiceprint ("My Voice"):** After recording a few sentences, go to **Settings → My Voice → Pick from recent sentences** and select 3+ clear sentences spoken by you. The server then labels **"Me"** vs **"Others"** automatically across your timeline.
+- **Automatic multi-segment summaries:** Turn on **Location, Motion, and Calendar** under **Settings → Other Data Sources**. The server uses scene changes (plus 20-minute talk gaps) to split a long day into clean, readable segments instead of one giant block.
+- **Phone calls & music:** Play music, watch a video, or take a phone call whenever you want. Yuyin pauses recording immediately (never recording call audio) and automatically resumes once your media or call finishes.
+- **Home Screen widget:** Long-press your iPhone Home Screen → **+** → search **Yuyin** to add the small or medium widget showing case open/closed status, live timer, and battery.
+- **FreeClip 2 battery on iPhone:** iOS does not provide a public API for third-party Bluetooth earbud battery. Yuyin listens to Huawei's `FD21` BLE telemetry frame (CRC16-XMODEM verified) whenever a shared system BLE connection is active (such as via Huawei Audio Connect), keeps the last real reading for 30 minutes while audio stays connected, avoids blind background reconnects to save battery, and clears immediately when earbuds disconnect.
+
+## Sync options
+
+| Mode | When to use | Setup |
+|---|---|---|
+| **Home Wi-Fi (Default)** | iPhone and computer are on the same LAN | Works automatically after scanning the Step 1 QR code. |
+| **Wired USB Tunnel** | Public Wi-Fi, office networks, or zero LAN port exposure | Bind the server to localhost (`YUYIN_BIND=127.0.0.1`), plug in your iPhone via USB, and run `.venv/bin/python tools/usb_sync.py <iPhone-UDID> <32-byte-secret-file>` on macOS. Tap **Resync** in the app if needed. |
+| **Away from Home (Tailscale)** | Sync from anywhere over cellular/external Wi-Fi | Install [Tailscale](https://tailscale.com) on both devices and run `.venv/bin/python server/yuyin_server.py pair http://<tailscale-ip>:4450`. |
 
 ## AI options
 
-Chosen during `./setup.sh` and stored in `server/.env`, which is never committed.
+Configured during `./setup.sh` and stored locally in `server/.env` (git-ignored, `chmod 600`). Speech-to-text **always** runs locally; AI is only used for summaries, insights, and sparks.
 
-| `YUYIN_LLM_PROVIDER` | What you need | Notes |
+| `YUYIN_LLM_PROVIDER` | Required variables | Notes |
 |---|---|---|
-| `none` (default) | nothing | Transcripts, timeline, speakers and coverage. No narrative, sparks or insights. |
-| `anthropic` | `ANTHROPIC_API_KEY` | Claude API, model `YUYIN_LLM_MODEL` (default `claude-opus-5-5`). |
-| `claude-cli` | Claude Code, installed and logged in | Runs `claude -p` on your existing subscription. |
-| `openai` | `YUYIN_LLM_URL`, `YUYIN_LLM_KEY`, `YUYIN_LLM_MODEL` | Any OpenAI-compatible API: OpenAI, DeepSeek, or a local Ollama for fully offline use. |
+| `none` (default) | None | Local transcripts, timeline, speaker labels, and audio playback. No AI summaries. |
+| `openai` | `YUYIN_LLM_URL`, `YUYIN_LLM_KEY`, `YUYIN_LLM_MODEL` | Any OpenAI-compatible API: OpenAI, DeepSeek, Volcengine/Ark, or local [Ollama](https://ollama.com) for 100% offline AI. |
+| `anthropic` | `ANTHROPIC_API_KEY` | Claude API (`YUYIN_LLM_MODEL` configurable). |
+| `claude-cli` | Logged-in Claude Code CLI | Uses `claude -p` on your existing subscription. |
 
-Only the transcribed **text** of finished segments goes to the provider you pick. Audio never leaves your machine.
+## Measured numbers & known limits
 
-<details>
-<summary><b>Using it away from home</b></summary>
+- **Bandwidth & storage:** Measured over a 66-minute continuous FreeClip 2 recording (397 chunks, 0 dropped frames): average **24.3 kbps ≈ 10.4 MB/hour ≈ 83 MB per 8-hour day**. Raw audio is retained for 30 days by default (configurable in Settings).
+- **Local ASR performance:** Runs smoothly on Apple Silicon Mac (tested on M3 16 GB) using the hybrid SenseVoice + Qwen3-ASR 0.6B pipeline.
+- **Known limits:**
+  - iPhone only, self-signed via Xcode (no App Store/TestFlight build; free Apple ID expires every 7 days and needs a quick re-run in Xcode).
+  - Live FreeClip 2 battery refresh depends on an active shared system BLE link (e.g., Huawei Audio Connect); without it, recording works identically but battery isn't polled aggressively in the background.
+  - Web admin dashboard (`/admin`) is currently Chinese-only.
 
-<br>
+## Privacy & security
 
-The phone keeps recording and uploads whenever it can reach the server. To upload from anywhere, put the server behind [Tailscale](https://tailscale.com) or a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), then add that address:
-
-```sh
-.venv/bin/python server/yuyin_server.py pair https://your-address
-```
-
-The app keeps a list of addresses and uses whichever one answers.
-
-</details>
-
-## Privacy and security
-
-- Audio, transcripts, location and heart rate live in your data folder (default `~/yuyin-data`, `chmod 700`). Raw audio is deleted after 30 days by default (Settings → Keep raw audio).
-- Every API call needs a per-phone token, issued through a one-time pairing code and revocable. The dashboard password is stored as a salted scrypt hash.
-- Secrets live only in git-ignored files: `server/.env`, `app/ios/Config.xcconfig` and your data folder.
-- **Recording other people may require their consent where you live.** Yuyin is built for remembering your own day; please use it that way.
+- All audio, transcripts, and context live in your local data folder (default `~/yuyin-data`, `chmod 700`).
+- Every API request requires a per-device bearer token issued via one-time pairing code.
+- Personal configs (`server/.env`, `app/ios/Config.xcconfig`, runtime databases, logs) are strictly git-ignored.
+- **Consent reminder:** Recording other people may require their consent where you live. Yuyin is built for remembering your own day.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## FAQ
 
 <details>
-<summary><b>How is this different from Omi?</b></summary>
+<summary><b>Can I use AirPods or other Bluetooth earbuds instead of FreeClip 2?</b></summary>
 
 <br>
 
-[Omi](https://github.com/BasedHardware/omi) is a complete platform: apps for phone and desktop, a backend, plugins. Yuyin reuses Omi's DevKit 1 hardware and firmware, and replaces the rest with a small stack you run at home: local speech-to-text, optional AI, and an app built around looking back at one day.
+Yes for recording. Any Bluetooth headset that exposes an HFP microphone on iOS can be selected when you start recording. The 3D charging case animation and `FD21` BLE battery readout are specifically designed for HUAWEI FreeClip 2.
 
 </details>
 
 <details>
-<summary><b>Can I still use the Omi app with my pendant?</b></summary>
+<summary><b>Will it silently fall back to the iPhone microphone if I take my earbuds off?</b></summary>
 
 <br>
 
-Not while it runs Yuyin's firmware, which only talks over an encrypted connection to the one phone that paired first. You can flash Omi's firmware back at any time, the same way (double-tap reset, drag the file).
+No. `Headset.swift` strictly checks that the active route is a single `.bluetoothHFP` input matching your chosen earbud UID. If the earbuds disconnect or are put back in the case, recording stops cleanly instead of switching to the phone mic.
 
 </details>
 
 <details>
-<summary><b>Does it work without AI?</b></summary>
+<summary><b>Why are all speakers labeled "Others", or why is my whole day merged into one segment?</b></summary>
 
 <br>
 
-Yes. With `YUYIN_LLM_PROVIDER=none` you get transcripts, the timeline, speakers and coverage. AI adds the narrative, insights and sparks.
+- **All "Others":** You haven't enrolled your voiceprint yet. Go to **Settings → My Voice** and pick 3+ clear sentences you spoke.
+- **Single long segment:** Enable **Location, Motion, and Calendar** in **Settings → Other Data Sources** so the server can detect scene boundaries automatically.
 
 </details>
 
 <details>
-<summary><b>Android?</b></summary>
+<summary><b>Can I still use the original Omi DevKit 1 pendant?</b></summary>
 
 <br>
 
-Not yet. The server speaks plain HTTP and JSON (every endpoint is listed at the top of `server/yuyin_server.py`), so an Android client would be very welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Yes. Tap the source switcher in the top-right corner of the **Record** tab to switch between **FreeClip 2** and **Pendant**. Original hardware assembly and firmware docs remain available in [`hardware/README.md`](hardware/README.md) and [`firmware/README.md`](firmware/README.md).
 
 </details>
 
 <details>
-<summary><b>Which languages does it transcribe?</b></summary>
+<summary><b>Does it work completely offline without any AI API?</b></summary>
 
 <br>
 
-Mandarin, English, and sentences that mix the two are what I use every day. Qwen3-ASR and SenseVoice support more languages, such as Cantonese, Japanese and Korean, but I haven't tested those here.
+Yes. Set `YUYIN_LLM_PROVIDER=none` for pure local transcription and playback, or point `YUYIN_LLM_PROVIDER=openai` to a local [Ollama](https://ollama.com) instance for fully offline AI summaries.
 
 </details>
-
-<details>
-<summary><b>How long does the battery last?</b></summary>
-
-<br>
-
-I haven't measured it properly yet. From the current draw, a 250 mAh cell should give one to two days of continuous listening. I'll update this once I have real numbers.
-
-</details>
-
-## Known limitations
-
-- iPhone only, and you install the app yourself with Xcode. There is no App Store or TestFlight build.
-- The web dashboard (`/admin`) is in Chinese only for now.
-- While your phone is not connected to the pendant, anyone nearby can pair with it and listen. Switch it off when you leave it somewhere.
-- Some free Apple IDs can't sign HealthKit. Use `./configure.sh --no-health` and the app runs without Apple Watch data.
 
 ## Repository layout
 
-| Path | What |
+| Path | Description |
 |---|---|
-| `setup.sh`, `scripts/` | One-command server install, model download, privacy check |
-| `server/` | Home server (`yuyin_server.py`, Python and aiohttp) and the web dashboard (`admin/`) |
-| `asr/` | Local speech service (sherpa-onnx: Qwen3-ASR, SenseVoice, speaker ID, audio tagging) |
-| `app/ios/` | iPhone app (SwiftUI, iOS 17), generated with XcodeGen |
-| `firmware/` | Pendant firmware: a patch on Omi Friend v1.0.4, plus prebuilt images |
-| `hardware/` | Parts list and assembly notes |
-| `tools/` | `phone_sim.py` (a fake phone for testing), `ble_dfu.py` (flash over Bluetooth) |
+| `setup.sh`, `scripts/` | One-command server setup, local ASR model download, privacy checks |
+| `server/` | Home server (`yuyin_server.py`, Python/aiohttp) and `/admin` dashboard |
+| `asr/` | Local speech service (sherpa-onnx: Qwen3-ASR, SenseVoice, Silero VAD, 3D-Speaker) |
+| `app/ios/` | Native dark SwiftUI iPhone app (`Yuyin`) + Home Screen widget (`ClipWidget`), generated via XcodeGen |
+| `tools/` | `usb_sync.py` (macOS `usbmuxd` wired tunnel), `phone_sim.py` (local WAV test simulator) |
+| `FREECLIP.md` | Architecture & changelog notes for the FreeClip 2 fork |
+| `hardware/`, `firmware/` | Upstream Omi DevKit 1 pendant reference (optional compatibility) |
 
-## Contributing
+## Credits & License
 
-The most useful contribution is to build one and tell me where you got stuck. Translations, an Android client and setup notes for other Linux distributions are also very welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); questions and photos of your build go to [Discussions](https://github.com/leemingynng-create/yuyin/discussions).
-
-## Follow along
-
-I write up each step, mistakes included: [mingyang.dev](https://mingyang.dev) · [X @Mingyang_Lee_](https://x.com/Mingyang_Lee_) · [YouTube](https://www.youtube.com/@mingyangli6057)
-
-## Credits
-
-Built on [Omi](https://github.com/BasedHardware/omi) DevKit hardware and firmware (MIT) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), with the Qwen3-ASR, SenseVoice, Silero VAD, pyannote and 3D-Speaker models. See [NOTICE.md](NOTICE.md).
-
-## License
-
-[MIT](LICENSE) © 2026 Mingyang
+- Forked from [leemingynng-create/yuyin](https://github.com/leemingynng-create/yuyin) (MIT © 2026 Mingyang).
+- Powered by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), Qwen3-ASR, SenseVoice, Silero VAD, pyannote, 3D-Speaker, and [swift-opus](https://github.com/alta/swift-opus) (BSD-3-Clause, see `app/ios/Yuyin/Opus-LICENSE.txt`).
+- Licensed under [MIT](LICENSE). See [NOTICE.md](NOTICE.md).

@@ -1,24 +1,23 @@
-name: Build help · 制作求助
-description: Stuck while building the pendant or setting it up? 照着做卡住了？
-title: "[Build] "
+name: Setup help · 安装求助
+description: Stuck while setting up Yuyin with FreeClip 2? 照着教程安装或使用卡住了？
+title: "[Setup] "
 labels: ["build-help"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for building one. Every report like this makes the guide better. 中文写也可以。
+        Every report helps make the FreeClip 2 setup guide clearer. 中文写也可以。
   - type: dropdown
     id: step
     attributes:
       label: Where are you stuck? 卡在哪一步？
       options:
-        - Buying parts · 买零件
-        - Soldering or assembly · 焊接或组装
-        - Flashing the firmware · 刷固件
         - setup.sh / home server · 服务端安装
-        - Xcode / signing / installing the app · 装 App
-        - Pairing the phone with the server · 手机和服务端配对
-        - Bluetooth / the app can't find the pendant · 找不到吊坠
+        - Xcode / signing / installing the app · 编译安装 iPhone App
+        - Pairing or USB sync · 扫码配对或有线 USB 同步
+        - FreeClip 2 Bluetooth HFP / auto-resume · 耳机连接、录音或自动续录
+        - FreeClip 2 BLE battery / widget · 耳机电量读取或桌面小组件
+        - Voiceprint / AI summary · 声纹录入或大模型总结
         - Something else · 其他
     validations:
       required: true
@@ -26,7 +25,7 @@ body:
     id: what
     attributes:
       label: What happened? 发生了什么？
-      description: What you did, what you expected, what you saw instead. Photos help a lot for hardware.
+      description: What you did, what you expected, and what you saw instead.
     validations:
       required: true
   - type: textarea
@@ -36,7 +35,7 @@ body:
       placeholder: |
         Home computer: macOS 15 / Ubuntu 24.04, Apple Silicon / x86
         iPhone: iOS 18.x
-        Pendant: Omi DevKit 1 bought / self-built
+        Earbuds: HUAWEI FreeClip 2 (or other Bluetooth HFP earbuds)
   - type: textarea
     id: doctor
     attributes:

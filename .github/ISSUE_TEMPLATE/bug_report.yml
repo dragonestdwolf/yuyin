@@ -7,11 +7,11 @@ body:
     attributes:
       label: Which part? 哪一部分？
       options:
-        - iPhone app
+        - iPhone app (FreeClip 2 capture / UI / Widget)
+        - Wired USB sync (tools/usb_sync.py)
         - Home server (server/)
         - Speech service (asr/)
         - Web dashboard (/admin)
-        - Firmware
         - setup.sh / scripts
         - Docs
     validations:
@@ -34,8 +34,8 @@ body:
     id: versions
     attributes:
       label: Versions · 版本
-      description: App version (Settings → About & demo), server version (first line of `doctor`), firmware version.
-      placeholder: app 0.18.0 · server 0.18 · firmware 1.0.4-yy5
+      description: App version (Settings → Version), server version (first line of `doctor`), iOS & macOS version.
+      placeholder: app 0.18.0 · server 0.18 · iOS 18.x · FreeClip 2
   - type: textarea
     id: logs
     attributes:

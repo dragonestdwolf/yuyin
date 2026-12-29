@@ -4,14 +4,14 @@ Thanks for taking a look. Issues and pull requests in 中文 are just as welcome
 
 ## The most useful thing: build one
 
-Follow the [README](README.md). When a step is unclear or something breaks, open a [build-help issue](https://github.com/leemingynng-create/yuyin/issues/new?template=build_help.yml): which step, what you saw, and a photo if it's hardware. Fixing the guide matters as much as fixing code.
+Follow the [README](README.md) ([简体中文](README.zh-CN.md)). When a step is unclear or something breaks, open a [setup-help issue](https://github.com/dragonestdwolf/yuyin/issues/new?template=build_help.yml): which step, what you saw, and your environment. Fixing the guide matters as much as fixing code.
 
 ## Good places to start
 
 - **Docs:** unclear steps, missing photos, notes for other Linux distributions.
 - **Translations:** the app uses String Catalogs (`app/ios/Yuyin/*.xcstrings`). The web dashboard in `server/admin/` is Chinese-only and needs English.
 - **An Android client:** every server endpoint is listed at the top of `server/yuyin_server.py`.
-- Anything labeled [`good first issue`](https://github.com/leemingynng-create/yuyin/labels/good%20first%20issue).
+- Anything labeled [`good first issue`](https://github.com/dragonestdwolf/yuyin/labels/good%20first%20issue).
 
 For a bigger change, open an issue or a discussion first, so we can agree on the approach before you spend the time.
 

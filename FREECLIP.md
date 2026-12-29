@@ -34,9 +34,11 @@
 
 ## 快速构建
 
-1. 参考 `app/ios/Config.example.xcconfig` 创建你自己的 `app/ios/Config.xcconfig`（填写个人 Team ID、Bundle ID 与服务端地址，该文件已被 `.gitignore` 忽略）。
-2. 在 `app/ios` 目录运行 `xcodegen generate` 生成 Xcode 工程并真机签名安装。
-3. 后端、转写模型、声纹录入及大模型配置（支持 OpenAI 兼容接口 / Claude / 本地 Ollama）完全沿用原版 `README.zh-CN.md`。
+完整的新手部署与日常使用步骤请直接查看 [README.zh-CN.md](README.zh-CN.md)（[English](README.md)）。核心三步：
+
+1. 在仓库根目录运行 `./setup.sh` 部署本地服务端与语音模型。
+2. 在 `app/ios` 目录运行 `./configure.sh`（或参考 `app/ios/Config.example.xcconfig` 创建自己的 `Config.xcconfig`）生成 Xcode 工程并真机签名安装。
+3. 戴上 FreeClip 2，在 App 首页点击三维耳机盒即可开始采集。
 
 ## 协议声明
 - 本仓库沿用原版 MIT 协议（`LICENSE`）。
