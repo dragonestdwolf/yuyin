@@ -15,14 +15,11 @@
 
 <br>
 
-<img src="docs/media/freeclip-closed.png" width="195" alt="Idle: 3D FreeClip 2 charging case closed">
 <img src="docs/media/freeclip-open.png" width="195" alt="Recording: 3D case opens with ear chime">
 <img src="docs/media/freeclip-today.png" width="195" alt="Today: dark Apple-native narrative timeline">
 <img src="docs/media/freeclip-ideas.png" width="195" alt="Ideas: AI-distilled insights and sparks">
 
 <br>
-
-<img src="docs/media/freeclip-widget.png" width="320" alt="iOS Home Screen Widget with 3D FreeClip 2 case, live timer and battery">
 
 <sub>Built-in demo data screenshots on iPhone — people and events are fictional. Based on <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a>, redesigned around HUAWEI FreeClip 2 direct capture, dark Apple-native SwiftUI, 3D charging case interaction, Home Screen widget, BLE battery reading, and wired USB sync.</sub>
 
