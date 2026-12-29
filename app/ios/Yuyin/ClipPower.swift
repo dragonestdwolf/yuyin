@@ -28,7 +28,7 @@ struct ClipPower {
         var readings = [[String: Int]]()
         lastFrames.removeAll(keepingCapacity: true)
         while let start = pending.firstIndex(of: 0x5a) {
-            if start > pending.startIndex {
+            if start > pending.startIndex || pending.startIndex != 0 {
                 pending = Data(pending[start...])
             }
             guard pending.count >= 6 else {

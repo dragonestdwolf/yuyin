@@ -1,11 +1,12 @@
 <div align="center">
 
-<img src="docs/media/logo.png" width="96" alt="">
+<img src="docs/media/logo.png" width="88" alt="余音 FreeClip 2 图标">
 
 # 余音 Yuyin · FreeClip 2 版
 
 **把你每天本来就戴着的华为 FreeClip 2 耳机，变成一套自托管的个人语音记忆系统。无需买硬件、无需焊接，声音不出本机。**
 
+<a href="https://github.com/dragonestdwolf/yuyin/releases/tag/v0.1"><img alt="Release: v0.1" src="https://img.shields.io/badge/release-v0.1-0f1012?style=flat-square"></a>
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0f1012?style=flat-square"></a>
 <img alt="iPhone, iOS 17+" src="https://img.shields.io/badge/iPhone-iOS%2017%2B-0f1012?style=flat-square&logo=apple">
 <img alt="服务端：macOS 或 Linux" src="https://img.shields.io/badge/server-macOS%20%7C%20Linux-0f1012?style=flat-square">
@@ -15,16 +16,22 @@
 
 <br>
 
-<img src="docs/media/freeclip-closed.png" width="195" alt="录音待机：三维 FreeClip 2 耳机盒合盖状态">
-<img src="docs/media/freeclip-open.png" width="195" alt="录音中：点击开盖动画与耳内提示音">
-<img src="docs/media/freeclip-today.png" width="195" alt="今日：纯黑苹果原生深色叙事时间流">
-<img src="docs/media/freeclip-ideas.png" width="195" alt="灵感：自动提炼的灵感与洞察总结">
+<table>
+  <tr>
+    <td align="center"><img src="docs/media/freeclip-open.png" width="185" alt="录音：三维 FreeClip 2 耳机盒"></td>
+    <td align="center"><img src="docs/media/freeclip-today.png" width="185" alt="今日：项目主题粗筛与关键词高亮"></td>
+    <td align="center"><img src="docs/media/freeclip-ideas.png" width="185" alt="灵感：整段收藏与统一大卡片"></td>
+    <td align="center"><img src="docs/media/freeclip-settings.png" width="185" alt="设置：统一 20pt 圆角与整齐图标"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>录音</b> · 三维 FreeClip 2</sub></td>
+    <td align="center"><sub><b>今日</b> · 项目主题粗筛</sub></td>
+    <td align="center"><sub><b>灵感</b> · 整段收藏库</sub></td>
+    <td align="center"><sub><b>设置</b> · 统一 20pt 卡片</sub></td>
+  </tr>
+</table>
 
-<br>
-
-<img src="docs/media/freeclip-widget.png" width="320" alt="iOS 桌面小组件：实时显示耳机盒开合状态、录音时长与电量">
-
-<sub>以上为 App 内置演示数据实机截图（人和事均为虚构，不含任何真实录音或个人信息）。本项目基于开源仓库 <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a> 改造，以 <b>HUAWEI FreeClip 2 蓝牙耳机直连采集</b> 为核心，重做为纯黑苹果原生 SwiftUI 界面，新增三维耳机盒、桌面小组件、来电自动续录、华为 BLE 电量读取与有线 USB 本地同步。</sub>
+<sub>以上为 App 内置演示数据实机截图（人和事均为虚构，不含任何真实录音或个人信息）。本项目基于 <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a> 深度重构，围绕 <b>HUAWEI FreeClip 2</b> 打造统一纯黑 20pt 苹果原生界面，支持项目主题自动聚合、正文关键词高亮、整段一键摘入灵感库、服务端异步秒收与 Tailscale / 有线 USB 同步。</sub>
 
 </div>
 

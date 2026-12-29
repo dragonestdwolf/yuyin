@@ -36,8 +36,11 @@ targets:
       path: Yuyin/Info.plist
       properties:
         CFBundleDisplayName: 余音
-        CFBundleShortVersionString: "0.18.0"
-        CFBundleVersion: "67"
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "77"
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleIconFiles: [AppIcon60x60]
         RecordingGroup: $(AppIdentifierPrefix)$(YUYIN_BUNDLE_ID).recordingState
         UILaunchScreen: {}
         CFBundleURLTypes:
@@ -53,7 +56,7 @@ targets:
         NSCalendarsFullAccessUsageDescription: 读日历上的日程（连标题），会议、约会直接成一段，只传给你家里的电脑。
         NSBluetoothAlwaysUsageDescription: 用于读取所选蓝牙耳机的电量，或连接余音吊坠接收声音。
         NSLocalNetworkUsageDescription: 用来把声音传给家里的电脑。
-        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true }
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
         YuyinURL: $(YUYIN_URL)
         YuyinToken: $(YUYIN_TOKEN)
     settings:
@@ -75,8 +78,8 @@ targets:
       path: ClipWidget/Info.plist
       properties:
         CFBundleDisplayName: 余音
-        CFBundleShortVersionString: "0.18.0"
-        CFBundleVersion: "67"
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "77"
         RecordingGroup: $(AppIdentifierPrefix)$(YUYIN_BUNDLE_ID).recordingState
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

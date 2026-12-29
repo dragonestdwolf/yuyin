@@ -26,7 +26,9 @@ struct SceneData: Decodable {
 }
 struct Cov: Decodable, Equatable { var audio: Double; var hr: Double; var phone: Double }
 struct Judge: Decodable, Equatable { var doing: String; var short: String? = nil; var sure: String? = nil; var why: [String]? = nil; var body: String? = nil; var tip: String? = nil }
-struct SummBody: Decodable, Equatable { var title: String; var gist: String; var points: [String]? = nil; var todos: [String]? = nil }
+struct SumBullet: Decodable, Equatable { var k: String; var v: String }
+struct SumSection: Decodable, Equatable { var heading: String; var takeaway: String? = nil; var bullets: [SumBullet]? = nil; var detail: String? = nil; var quote: String? = nil }
+struct SummBody: Decodable, Equatable { var topic: String? = nil; var title: String; var tags: [String]? = nil; var gist: String; var sections: [SumSection]? = nil; var points: [String]? = nil; var todos: [String]? = nil }
 struct Feedback: Decodable, Equatable { var ok: Bool; var fix: String? = nil }
 struct DayAI: Decodable { var headline: String; var highlights: [String]? = nil; var body: String? = nil; var tip: String? = nil }
 

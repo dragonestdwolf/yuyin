@@ -1,13 +1,13 @@
 # Yuyin × FreeClip 2 分支说明
 
-<div align="center">
-<img src="docs/media/freeclip-closed.png" width="185" alt="合盖待机">
-<img src="docs/media/freeclip-open.png" width="185" alt="开盖录音">
-<img src="docs/media/freeclip-today.png" width="185" alt="今日时间流">
-<img src="docs/media/freeclip-ideas.png" width="185" alt="灵感总结">
-<br>
-<img src="docs/media/freeclip-widget.png" width="300" alt="iOS 桌面小组件">
-</div>
+<table>
+  <tr>
+    <td align="center"><img src="docs/media/freeclip-open.png" width="180" alt="录音开盖"></td>
+    <td align="center"><img src="docs/media/freeclip-today.png" width="180" alt="今日主题流"></td>
+    <td align="center"><img src="docs/media/freeclip-ideas.png" width="180" alt="灵感卡片库"></td>
+    <td align="center"><img src="docs/media/freeclip-settings.png" width="180" alt="统一设置页"></td>
+  </tr>
+</table>
 
 本分支基于 [leemingynng-create/yuyin](https://github.com/leemingynng-create/yuyin)（`f1cb944`），在完整保留原版后端转写、声纹识别、场景聚合与 AI 摘要能力的基础上，新增 **蓝牙耳机（HUAWEI FreeClip 2）直连采集**，无需额外购买和佩戴专用硬件吊坠，并重做为纯黑苹果原生 SwiftUI 风格。
 

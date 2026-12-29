@@ -383,7 +383,8 @@ async def drain(app, ses: Session, pas=1, sink=None):
             continue
         parts = await transcribe(app["http"], samples, trust=bool(g and g["speech"] >= TRUST))
         if parts is None:
-            return None
+            log("· 单句转写暂不可用，跳过继续处理后续句", datetime.datetime.fromtimestamp(start / 1000).strftime("%H:%M:%S"))
+            continue
         for p in parts:
             text = (p.get("text") or "").strip()
             if not text:
@@ -1312,14 +1313,15 @@ def scene_title(s):
     return s["scene"] or s["place"] or "对话"
 
 
-SUM_SYSTEM = """你在帮用户回顾他的一天。下面是他戴的录音吊坠在某一个场景里录到、再由语音识别转出来的文字。
-注意：
-- 识别有错字、断句乱，有些话可能是旁边视频或别人的声音，不要逐句复述，要读懂大意。
-- 「我」是用户本人，「别人」「人1」「人2」是其他人；没标的不知道是谁。
-- 场景写「驾乘」表示在车里，可能是他开车，也可能是坐车；文字里看不出来就不要断定是哪种。
-- 只写文字里真有的内容，不编造；内容太少或只是零碎几句、看不出在干什么，就如实说「只录到零碎几句」。
-- 用简体中文，口语、具体，不要套话，不用 Markdown。称呼用户为「你」，不要写「用户」。
-只回一个 JSON：{"title": "一句话说这段在干什么，12 个字以内", "gist": "两三句话的总结", "points": ["要点，最多 4 条，每条 25 字以内"], "todos": ["文字里明确提到要做的事，没有就空数组"]}"""
+SUM_SYSTEM = """你在帮用户整理录音要点，并把这段讨论归类到用户正在推进的项目/主题下，让他能 3 秒扫出重点并决定是否整段收进灵感库。
+规则：
+- 归类 topic：你必须具备主动提炼并聚合大命题（topic）的意识。优先把同一项目/同一大目标的碎片讨论归到同一个简短 topic 名下（优先从用户给出的「关注主题」中匹配；若出现持续讨论的新项目/大命题，也可主动提炼一个 2–8 字的新 topic 名；纯吃饭/闲聊写「日常」）。
+- 用通用、自然、直接的简体中文，不要自造分类标签（不要写「背景：」「分歧：」「方案：」），只保留事实、结论、关键数字和卡点。
+- 在 gist 和 points 中，用 **关键词**（双星号）高亮每句话里最核心的 1–2 个词、数字、人名或结论（例如：用差距明显的 **Bad Case** 当必对题，选错直接 **作废**）。
+- 工作讨论/会议：写 1 句总览（gist，≤50 字）+ 3–6 条精炼要点（points，每条 ≤45 字）+ 明确待办（todos，每条 ≤28 字）。
+- 纯日常闲聊/吃饭/看剧：topic 写「日常」，gist 一句话带过（≤25 字），points 和 todos 留空；若一段混杂工作和吃饭闲聊，全部聚焦工作，忽略闲聊。
+- 结合上下文和术语词典纠正语音同音错字；忽略背景影视声和明显测试念稿。称呼用户为「你」，不编造。
+只回一个 JSON：{"topic": "最匹配的关注主题名，或「日常」「其他」", "title": "精炼议题标题，14 字以内", "tags": ["2-6 字关键词，2-3 个"], "gist": "一句话总览，可带 1-2 处 **关键词** 高亮，50 字以内", "points": ["3-6 条精炼要点，每条 20-45 字，带 1-2 处 **关键词** 高亮"], "todos": ["谁 · 做什么（28 字以内），没有就空数组"]}"""
 
 
 async def summarize_scene(http, date, s, rows):
@@ -1333,12 +1335,18 @@ async def summarize_scene(http, date, s, rows):
     body = "\n".join(lines)
     if len(body) > 60_000:                              # 很长的场景：只留头尾，中间说明省略了多少
         body = body[:30_000] + f"\n……（中间省略 {len(body) - 60_000} 字）……\n" + body[-30_000:]
+    active_topics = [t["label"] for t in focus_prefs().get("topics", []) if t.get("on", True) and t.get("label")]
     head = f"场景：{scene_title(s)}" + (f"（地点：{s['place']}）" if s.get("place") and s["place"] != scene_title(s) else "") + f"\n时间：{clock_of(s['a'])}–{clock_of(s['b'])}\n"
+    if active_topics:
+        head += "用户关注的项目主题（优先从中归类 topic）：" + "、".join(active_topics) + "\n"
     if s.get("people"):
         head += "在场的人：" + "、".join(s["people"]) + "\n"
     out = await llm_json(http, SUM_SYSTEM, head + "\n" + body, 8000, timeout=240)
-    return {"title": str(out.get("title") or "")[:24], "gist": str(out.get("gist") or ""),
-            "points": [str(x) for x in (out.get("points") or [])][:4], "todos": [str(x) for x in (out.get("todos") or [])][:5]}
+    tags = [str(x).strip()[:12] for x in (out.get("tags") or []) if str(x).strip()][:3]
+    topic = str(out.get("topic") or "").strip().lstrip("#")[:20] or None
+    return {"topic": topic, "title": str(out.get("title") or "")[:28], "tags": tags, "gist": str(out.get("gist") or "")[:120],
+            "points": [str(x) for x in (out.get("points") or [])][:6],
+            "todos": [str(x) for x in (out.get("todos") or [])][:8]}
 
 
 def clock_of(ms):
@@ -1438,11 +1446,26 @@ CARD_TYPES = ("express", "stress", "todo", "followup", "care")
 BASE = {"at": 0.0, "v": 65}
 
 
-async def llm_json(http, system, user, max_tokens=8000, timeout=300):
+def glossary_hint():
+    """读取用户私有数据目录里的术语/热词对照表（glossary.txt），不进仓库，热更新生效。"""
+    p = os.path.join(DATA, "glossary.txt")
+    if not os.path.isfile(p):
+        return ""
+    try:
+        txt = open(p, encoding="utf-8").read().strip()
+        return f"\n\n以下是用户的常用术语及语音识别易错对照表，理解对话时请主动还原正确术语，不要照抄误识别：\n{txt[:4000]}" if txt else ""
+    except OSError:
+        return ""
+
+
+LLM_REASONING = os.environ.get("YUYIN_LLM_REASONING", "").strip()
+
+
+async def llm_json(http, system, user, max_tokens=10000, timeout=300):
     """问大模型（YUYIN_LLM_PROVIDER 选哪家），回 JSON；没回 JSON 再来一次。"""
     if not llm_key():
         raise RuntimeError("AI is off (YUYIN_LLM_PROVIDER)")
-    system = system + LANG_RULE
+    system = system + glossary_hint() + LANG_RULE
     for _ in range(2):
         if LLM_PROVIDER == "claude-cli":
             text = await claude_cli_chat(system + "\n\n只输出 JSON 本身，不要代码块，也不要别的文字。", user, timeout=timeout)
@@ -1451,6 +1474,8 @@ async def llm_json(http, system, user, max_tokens=8000, timeout=300):
         else:
             req = {"model": LLM_MODEL, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                    "response_format": {"type": "json_object"}, "temperature": 0.3, "max_tokens": max_tokens}
+            if LLM_REASONING:
+                req["reasoning_effort"] = LLM_REASONING
             head = {"Authorization": f"Bearer {os.environ['YUYIN_LLM_KEY']}"} if os.environ.get("YUYIN_LLM_KEY") else {}
             async with http.post(LLM_URL, json=req, headers=head, timeout=aiohttp.ClientTimeout(total=timeout)) as r:
                 if r.status != 200:
@@ -1541,7 +1566,7 @@ CARD_SYSTEM = """你是用户的私人教练。下面是他戴的录音吊坠在
 - followup 跟进：别人提到、需要他之后回应或值得再聊的事。
 （作息、饮食这类「照顾自己」的提醒不要写成卡片。）
 todo 和 followup 要写 due：说了什么时候就写成「YYYY-MM-DD HH:MM」（只说了哪天就写那天 20:00；「明早」写 09:00；「今晚」写 21:00），没说就写 null。「今天」是信息里给的日期。
-只回 JSON：{"cards":[{"type":"express|stress|todo|followup","title":"16 字以内","body":"60 字以内，说清为什么值得注意","quote":{"t":"HH:MM","who":"我|别人","text":"原话，40 字以内"} 或 null,"better":"可以这样说的一句，或 null","action":"现在就能做的一步，30 字以内，或 null","due":"YYYY-MM-DD HH:MM 或 null","score":3到5的重要程度,"urgent":true或false,"urgent_why":"为什么要马上推送到手机，20 字以内，或 null"}]}
+只回 JSON：{"cards":[{"type":"express|stress|todo|followup","title":"24 字以内","body":"120 字以内，写清具体事实、约束或风险，不要因语音识别错字误怪用户表达","quote":{"t":"HH:MM","who":"我|别人","text":"原话，60 字以内"} 或 null,"better":"可以这样说的一句，或 null","action":"现在就能做的一步，50 字以内，或 null","due":"YYYY-MM-DD HH:MM 或 null","score":3到5的重要程度,"urgent":true或false,"urgent_why":"为什么要马上推送到手机，30 字以内，或 null"}]}
 「urgent」只在这两种情况为 true：今天之内就要做、错过就晚了的事；或压力很高、现在就该停下来缓一缓。其余都是 false。
 
 不管有没有卡片，再写这段的复盘和灵感（v5）：
@@ -1553,9 +1578,9 @@ todo 和 followup 要写 due：说了什么时候就写成「YYYY-MM-DD HH:MM」
   conf 是「这真是一个值得留下的想法」的把握：随口一句、听不清、拿不准是不是视频或播客的声音，都要低于 0.6。
 完整的 JSON 是：{"cards":[...], "good": ..., "improve": ..., "line": ..., "sparks": [...]}"""
 
-DAY_SYSTEM = """根据用户一天里各段的判断（可能还有全天的睡眠、锻炼、日照、日历），写这一天的回顾。简体中文，口语，称呼「你」，不编。「驾乘」是在车里，分不出开车还是坐车。
-每段的「数据」说明那段有什么：写着没有录音的段，判断只是推测，不要说那段在聊什么、安静不安静；headline 写成一句话概括一天（上午…下午…晚上…），不加感叹，不评价。
-只回 JSON：{"headline": "这一天一句话，20 字以内", "highlights": ["三件值得记住的事，每条 20 字以内"], "body": "一天的身体状态一句话，30 字以内", "tip": "明天的一条建议，30 字以内"}"""
+DAY_SYSTEM = """根据用户一天里各段的会议与场景摘要（可能还有全天的睡眠、锻炼、日照、日历），写这一天的高密度复盘。简体中文，直接、具体，称呼「你」，不编造。
+每段的「数据」说明那段有什么：写着没有录音的段，判断只是推测，不要说那段在聊什么；重点提炼今天的核心工作推进、关键决策、未解阻塞与重要跟进，忽略吃饭闲聊和测试念稿。
+只回 JSON：{"headline": "一句话概括今天核心主线，36 字以内", "highlights": ["今天最值得记住的 3-6 条高密度进展、决策或待解风险，每条 30-75 字"], "body": "一天的精力与节奏状态，50 字以内", "tip": "明天最优先推进的 1-2 个具体动作，60 字以内"}"""
 
 
 def ai_rows(date):
@@ -1630,7 +1655,8 @@ async def cards_for_scene(http, date, s, rows, judge, summ, cards=True):
         score = int(c.get("score") or 0)
         if score < card_threshold(t) and not (c.get("urgent") and score >= 3):
             continue
-        q = c.get("quote") or None
+        raw_q = c.get("quote")
+        q = {k: str(raw_q[k]) for k in ("t", "who", "text") if raw_q.get(k) is not None} if isinstance(raw_q, dict) else None
         ctx = []
         if q and q.get("text"):                         # 原话前后几句：按文字最像的那句找（时间差 2 分钟以内优先）
             def close(r): return q.get("t") and abs(int(clock_of(r[1]).replace(":", "")) - int(str(q["t"]).replace(":", "") or 0)) <= 2
@@ -1710,11 +1736,24 @@ async def think(app, date, force=False):
                     except Exception as e:              # noqa: BLE001
                         log(f"大脑 {date} {clock_of(s['a'])} 习惯没数成：{e}")
         await asyncio.gather(*(one(i, p) for i, p in enumerate(plan)))
-        # 一天一句话
-        judged = ai_rows(date)
-        TN = {"full": "录音、心率都有", "nopend": "没有录音（吊坠不在线），判断只是推测", "nowatch": "没有心率", "none": "没有数据"}
-        items = [{"时间": f'{clock_of(p["s"]["a"])}–{clock_of(p["s"]["b"])}', "场景": scene_title(p["s"]), "判断": judged[p["s"]["a"]]["body"].get("doing"),
-                  "总结": ((p["cache"] or {}).get("body") or {}).get("title"), "数据": TN.get(p.get("trust"), "")} for p in plan if p["s"]["a"] in judged]
+        # 一天一句话（读取刚更新完的 scene_sum，确保每日复盘拿到全部高密度要点与待办）
+        judged, sums = ai_rows(date), sum_rows(date)
+        TN = {"full": "录音、心率都有", "nopend": "没有录音（耳机不在线），判断只是推测", "nowatch": "没有心率", "none": "没有数据"}
+        items = []
+        for p in plan:
+            a = p["s"]["a"]
+            if a not in judged and a not in sums:
+                continue
+            sb = (sums.get(a) or {}).get("body") or {}
+            items.append({
+                "时间": f'{clock_of(a)}–{clock_of(p["s"]["b"])}',
+                "场景": scene_title(p["s"]),
+                "议题": sb.get("title") or (judged.get(a) or {}).get("body", {}).get("doing"),
+                "摘要": sb.get("gist"),
+                "要点": sb.get("points") or [],
+                "待办": sb.get("todos") or [],
+                "数据": TN.get(p.get("trust"), ""),
+            })
         if items:
             da, db_ = day_bounds(date)
             ex = extra_signals(da, db_)
@@ -1725,8 +1764,8 @@ async def think(app, date, force=False):
             old = db.execute("select sig, created_ms from day_ai where day=?", (date,)).fetchone()
             if not old or (old[0] != dsig and now - old[1] > 30 * 60_000):
                 try:
-                    out = await llm_json(http, DAY_SYSTEM, json.dumps(items, ensure_ascii=False), 4000)
-                    body = {"headline": str(out.get("headline") or ""), "highlights": [str(x) for x in (out.get("highlights") or [])][:3],
+                    out = await llm_json(http, DAY_SYSTEM, json.dumps(items, ensure_ascii=False), 8000)
+                    body = {"headline": str(out.get("headline") or ""), "highlights": [str(x) for x in (out.get("highlights") or [])][:6],
                             "body": out.get("body") or None, "tip": out.get("tip") or None}
                     db.execute("insert or replace into day_ai values(?,?,?,?)", (date, dsig, json.dumps(body, ensure_ascii=False), int(time.time() * 1000)))
                     db.commit()
@@ -2823,6 +2862,46 @@ def parse_frames(body: bytes):
     return frames
 
 
+async def process_chunk(app, device: str, start_ms: int, end_ms: int, frames: list[bytes], final: bool):
+    async with LOCK:
+        ses = SESSIONS.setdefault(device, Session(device))
+        if ses.timer:
+            ses.timer.cancel()
+        if ses.end_ms is None or abs(start_ms - ses.end_ms) > CONTIG_MS:
+            if ses.end_ms is not None:
+                ses.vad.flush()
+                await drain(app, ses)
+            ses.reset(start_ms)
+        pcm = np.concatenate([ses.dec.decode(fr) for fr in frames])
+        if len(pcm) >= RATE * 2:                       # 这一包是什么声音（约 50 毫秒）：记下来，时间轴上「在干什么」用
+            g = await tag(app["http"], pcm)
+            if g:
+                db.execute("insert or replace into sound values(?,?,?,?,?,?,?)", (device, start_ms, end_ms, g["speech"], g["music"], g["top"], g["db"]))
+                db.commit()
+        ses.feed(pcm)
+        ses.end_ms = end_ms
+        await drain(app, ses)
+        if final:
+            ses.vad.flush()
+            await drain(app, ses)
+            ses.end_ms = None
+        else:
+            ses.timer = asyncio.create_task(flush_later(app, ses))
+
+
+async def ingester(app):
+    """后台顺序解码并转写已落盘的音频包，不阻塞手机上传 HTTP 响应。"""
+    q: asyncio.Queue = app["ingest_q"]
+    while True:
+        item = await q.get()
+        try:
+            await process_chunk(app, *item)
+        except Exception as e:
+            log(f"后台转写异常 {item[0]}@{item[1]}：{e}")
+        finally:
+            q.task_done()
+
+
 async def post_chunk(req: web.Request):
     try:
         device, start_ms = req.query.get("device", "phone"), int(req.query["start_ms"])
@@ -2835,40 +2914,25 @@ async def post_chunk(req: web.Request):
     if not frames:
         return web.json_response({"error": "空的"}, status=400)
     end_ms = start_ms + len(frames) * 10
-    async with LOCK:
-        if db.execute("select 1 from chunks where device=? and start_ms=?", (device, start_ms)).fetchone():
-            return web.json_response({"ok": True, "duplicate": True})        # 手机重传的，收过了
-        ses = SESSIONS.setdefault(device, Session(device))
-        if ses.timer:
-            ses.timer.cancel()
-        if ses.end_ms is None or abs(start_ms - ses.end_ms) > CONTIG_MS:
-            if ses.end_ms is not None:
-                ses.vad.flush()
-                await drain(req.app, ses)
-            ses.reset(start_ms)
-        day = datetime.datetime.fromtimestamp(start_ms / 1000).strftime("%Y-%m-%d")
-        os.makedirs(os.path.join(DATA, "chunks", day), exist_ok=True)
-        with open(os.path.join(DATA, "chunks", day, f"{device}-{start_ms}.opk"), "wb") as f:
-            f.write(body)                              # 原始小包留着，以后能重听、重转
-        pcm = np.concatenate([ses.dec.decode(fr) for fr in frames])
-        if len(pcm) >= RATE * 2:                       # 这一包是什么声音（约 50 毫秒）：记下来，时间轴上「在干什么」用
-            g = await tag(req.app["http"], pcm)
-            if g:
-                db.execute("insert or replace into sound values(?,?,?,?,?,?,?)", (device, start_ms, end_ms, g["speech"], g["music"], g["top"], g["db"]))
-        ses.feed(pcm)
-        ses.end_ms = end_ms
-        lost = sum(1 for fr in frames if not fr)
-        db.execute("insert into chunks values(?,?,?,?,?,?,?)",
-                   (device, start_ms, end_ms, len(frames), lost, len(body), int(time.time() * 1000)))
-        db.commit()
-        STATS["chunks"] += 1
-        await drain(req.app, ses)
-        if req.query.get("final") == "1":
-            ses.vad.flush()
-            await drain(req.app, ses)
-            ses.end_ms = None
-        else:
-            ses.timer = asyncio.create_task(flush_later(req.app, ses))
+    lost = sum(1 for fr in frames if not fr)
+    if db.execute("select 1 from chunks where device=? and start_ms=?", (device, start_ms)).fetchone():
+        return web.json_response({"ok": True, "duplicate": True})        # 手机重传的，收过了
+    day = datetime.datetime.fromtimestamp(start_ms / 1000).strftime("%Y-%m-%d")
+    os.makedirs(os.path.join(DATA, "chunks", day), exist_ok=True)
+    path = os.path.join(DATA, "chunks", day, f"{device}-{start_ms}.opk")
+    tmp = f"{path}.tmp"
+    with open(tmp, "wb") as f:
+        f.write(body)                              # 原始小包先原子落盘，以后能重听、重转
+    os.replace(tmp, path)
+    db.execute("insert into chunks values(?,?,?,?,?,?,?)",
+               (device, start_ms, end_ms, len(frames), lost, len(body), int(time.time() * 1000)))
+    db.commit()
+    STATS["chunks"] += 1
+    item = (device, start_ms, end_ms, frames, req.query.get("final") == "1")
+    if "ingest_q" in req.app and req.query.get("sync") != "1":
+        req.app["ingest_q"].put_nowait(item)
+    else:
+        await process_chunk(req.app, *item)
     return web.json_response({"ok": True, "frames": len(frames), "lost": lost})
 
 
@@ -3270,8 +3334,10 @@ async def post_context(req: web.Request):
 
 async def get_status(req: web.Request):
     last = db.execute("select max(end_ms) from chunks").fetchone()[0]
+    queued = req.app["ingest_q"].qsize() if "ingest_q" in req.app else 0
     return web.json_response({"ok": True, "version": VERSION, "uptime_s": int(time.time() - STATS["started"]), "chunks": STATS["chunks"],
-                              "sentences": STATS["utt"], "skipped": STATS["skipped"], "final": STATS["final"], "last_ms": last, "now_ms": int(time.time() * 1000), "rebuild": STATE["rebuild"]})
+                              "queued": queued, "sentences": STATS["utt"], "skipped": STATS["skipped"], "final": STATS["final"],
+                              "last_ms": last, "now_ms": int(time.time() * 1000), "rebuild": STATE["rebuild"]})
 
 
 async def health(_req):
@@ -3897,7 +3963,7 @@ async def post_spark(req: web.Request):
     origin = o.get("origin") if o.get("origin") in ("manual", "ask") else "manual"
     cur = db.execute("insert into sparks(created_ms,day,a_ms,t_ms,dur_ms,who,source,place,topic,title,quote,conf,status,saved,origin,updated_ms) values(?,?,?,?,?,?,?,?,?,?,?,1,'recent',?,?,?)",
                      (now, day, sc["a"] if sc else None, t, dur, who, "ask" if origin == "ask" else ("solo" if who == "me" else "chat"),
-                      scene_title(sc) if sc else None, str(o.get("topic") or "其他")[:12], str(o.get("title") or quote)[:40], quote[:400],
+                      scene_title(sc) if sc else None, str(o.get("topic") or "其他")[:20], str(o.get("title") or quote)[:40], quote[:1200],
                       1 if o.get("saved") else 0, origin, now))
     db.commit()
     r = db.execute(f"select {SPARK_COLS} from sparks where id=?", (cur.lastrowid,)).fetchone()
@@ -4346,11 +4412,27 @@ async def put_focus(req: web.Request):
 
 async def on_start(app):
     app["http"] = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120))
-    app["tasks"] = {asyncio.create_task(retention(app)), asyncio.create_task(finalizer(app)), asyncio.create_task(featurizer(app)), asyncio.create_task(analyst(app))}
+    app["ingest_q"] = asyncio.Queue()
+    app["tasks"] = {asyncio.create_task(ingester(app)), asyncio.create_task(retention(app)), asyncio.create_task(finalizer(app)), asyncio.create_task(featurizer(app)), asyncio.create_task(analyst(app))}
     await refresh_me(app["http"])
 
 
 async def on_stop(app):
+    if "ingest_q" in app:
+        try:
+            await asyncio.wait_for(app["ingest_q"].join(), timeout=30)
+        except asyncio.TimeoutError:
+            pass
+    async with LOCK:
+        for ses in list(SESSIONS.values()):
+            if ses.timer:
+                ses.timer.cancel()
+            if ses.end_ms is not None:
+                try:
+                    ses.vad.flush()
+                    await drain(app, ses)
+                except Exception as e:
+                    log(f"退出前 flush 失败 {ses.device}：{e}")
     await app["http"].close()
 
 
@@ -4458,8 +4540,10 @@ def main():
                     web.post("/v1/sparks/rescue/{id}", post_spark_rescue), web.post("/v1/sparks/{id}", post_spark_update),
                     web.post("/v1/ask", post_ask), web.get("/v1/observability/today", get_observability),
                     web.get("/v1/prefs/focus", get_focus), web.put("/v1/prefs/focus", put_focus), web.get("/v1/marks", get_marks)])
-    log(f"余音服务 {VERSION} 启动：0.0.0.0:{PORT}，数据在 {DATA}，转写走 {ASR}（备用 {VOICE}）")
-    web.run_app(app, host=os.environ.get("YUYIN_BIND", "0.0.0.0"), port=PORT, print=None)
+    bind = os.environ.get("YUYIN_BIND", "0.0.0.0")
+    hosts = [h.strip() for h in bind.split(",") if h.strip()] if "," in bind else bind
+    log(f"余音服务 {VERSION} 启动：{bind}:{PORT}，数据在 {DATA}，转写走 {ASR}（备用 {VOICE}）")
+    web.run_app(app, host=hosts, port=PORT, print=None)
 
 
 if __name__ == "__main__":

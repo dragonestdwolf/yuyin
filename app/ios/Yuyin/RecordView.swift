@@ -489,7 +489,7 @@ struct SceneDetail: Decodable {
         let talk: Talk; let hr: HR; let hrv: [[AnyCodable]]; let base_hr: Int
         let move: [String: Int]; let km: Double; let places: [[String]]; let route: [[Double]]
         // 0.14：手表的睡眠 / 锻炼 / 噪音 / 日照 / 血氧 / 手腕温度，手机的 Wi-Fi / 连着什么，日历（没有就没有这个字段）
-        struct Sleep: Decodable { let from: String; let to: String; let asleep_min: Int; let stages: [String: Int]; let wake_n: Int? }
+        struct Sleep: Decodable { let from: String?; let to: String; let asleep_min: Int?; let stages: [String: Int]?; let wake_n: Int?; let note: String?; enum CodingKeys: String, CodingKey { case from, to, asleep_min, stages, wake_n; case note = "说明" } }
         struct Work: Decodable { let name: String; let from: String; let to: String; let min: Int; let kcal: Int?; let km: Double? }
         struct Cal: Decodable { let title: String; let from: String; let to: String; let people: Int; let place: String? }
         struct Lvl: Decodable { let avg: Double; let max: Double?; let min: Double? }
@@ -526,6 +526,9 @@ struct EpisodeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var d: SceneDetail?
     @State private var err: String?
+    @State private var isDecodeErr = false
+    @State private var pinned = false
+    @State private var pinning = false
     @State private var fixing = false
     @State private var reading = false
     @State private var evOpen = Config.arg("-evopen") != nil      // 「依据」那一行展开了没有
@@ -538,22 +541,31 @@ struct EpisodeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let d {
-                    lite(d)                                      // 0.13：一句话 + 最多两件事 + 建议 + 一行依据（点了才看下面这些）
-                    if let v = scene?.v5, v.good != nil || v.improve != nil || v.quote != nil { v5Box(v) }      // 0.18：做得好 / 可改进 / 代表性原话
+                    lite(d)                                      // 0.13：一句话 + 关键词高亮要点 + 待办 + 整段摘入灵感
+                    if d.signals.talk.n > 0 && d.signals.talk.share.count > 1 { whoSection(d) }  // 承接封面「和 N 人」，直接展示参与者说话占比
                     if evOpen {
                         let isBody = d.signals.sleep != nil || d.signals.workout != nil      // 睡觉、锻炼的段：没说话就不放「和谁」「录音总结」
                         if let w = d.judge?.why, !w.isEmpty { whyBox(w, d.judge?.sure) }
                         if let sl = d.signals.sleep { sleepSection(sl, d.signals) }
                         if let w = d.signals.workout { workSection(w) }
-                        if !(isBody && d.signals.talk.n == 0) { whoSection(d) }
+                        if !(isBody && d.signals.talk.n == 0) && d.signals.talk.share.count <= 1 { whoSection(d) }
                         heartSection(d)
                         if !(isBody && d.signals.km < 0.5 && d.signals.places.isEmpty) { placeSection(d) }
                         if !(isBody && d.signals.talk.n == 0) { talkSection(d) }
                         if d.signals.hasMore { moreSection(d.signals) }
                     }
-                    if d.signals.talk.n > 0 { SceneLinesV5(a: d.a, b: d.b).padding(.top, 4) }      // 0.18：原话，每句可摘进灵感库
-                } else if err != nil, let s = scene {
-                    offline(s)                                   // 连不上家里：先用这一天存着的判断和总结
+                    if d.signals.talk.n > 0 { SceneLinesV5(a: d.a, b: d.b).padding(.top, 4) }      // 0.18：原话
+                } else if isDecodeErr, let err {
+                    Text(err).foregroundStyle(Color.sub).padding(.top, 60).frame(maxWidth: .infinity)
+                } else if let s = scene {
+                    // 0 毫秒秒开：手机内存已有本段摘要、要点与待办，直接渲染不干转圈
+                    if err != nil { StaleBanner(at: app.dayStale ?? Date(), segment: true) { Task { err = nil; await load() } } }
+                    Text(verbatim: "\(clock(s.a)) – \(clock(s.b)) · \(span(s.b - s.a))").font(.system(size: 13).monospacedDigit()).foregroundStyle(Color.sub)
+                    Text(s.summ?.title.isEmpty == false ? s.summ!.title : s.doing).font(.system(size: 25, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                    if let sm = s.summ { summaryBlocks(sm, at: s.a) }
+                    if err == nil {
+                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("同步参与者与原话…").font(.system(size: 12.5)).foregroundStyle(Color.sub) }.padding(.top, 4)
+                    }
                 } else if let err {
                     Text(err).foregroundStyle(Color.sub).padding(.top, 60).frame(maxWidth: .infinity)
                 } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) }
@@ -572,11 +584,24 @@ struct EpisodeView: View {
     }
 
     private func load() async {
+        let cacheKey = "scene-\(date)-\(a)"
+        if d == nil, let cached = Cache.load(cacheKey, as: SceneDetail.self) {
+            d = cached.0
+        }
         do {
             let o = try await Server.call("/v1/scene?date=\(date)&a=\(a)", timeout: 20)
-            d = try JSONDecoder().decode(SceneDetail.self, from: JSONSerialization.data(withJSONObject: o))
-            err = nil
-        } catch { err = (error as? Server.Failure)?.errorDescription ?? String(localized: "读不到这一段") }
+            let raw = try JSONSerialization.data(withJSONObject: o)
+            d = try JSONDecoder().decode(SceneDetail.self, from: raw)
+            Cache.save(cacheKey, raw)
+            err = nil; isDecodeErr = false
+        } catch let de as DecodingError {
+            log("场景详情解码失败：\(de)")
+            isDecodeErr = true
+            err = "数据格式解析失败：\(de.localizedDescription)"
+        } catch {
+            isDecodeErr = false
+            err = (error as? Server.Failure)?.errorDescription ?? String(localized: "读不到这一段")
+        }
     }
     private func send(_ body: [String: Any]) async {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -589,7 +614,7 @@ struct EpisodeView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack { Label(title, systemImage: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(color == .primary ? Color.sub : color); Spacer(); if let trailing { Text(trailing).font(.system(size: 12)).foregroundStyle(Color.sub) } }
             c()
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color.card, in: RoundedRectangle(cornerRadius: 18))
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).porcelain(20)
     }
 
     @ViewBuilder private func judgeSection(_ d: SceneDetail) -> some View {
@@ -662,19 +687,19 @@ struct EpisodeView: View {
 
     @ViewBuilder private func lite(_ d: SceneDetail) -> some View {
         let s = scene, trust = trustOf(d), fix = d.fb?.fix
-        let title = fix ?? d.judge?.doing ?? d.title
+        let title = fix ?? (d.summ?.title.isEmpty == false ? d.summ!.title : nil) ?? d.judge?.doing ?? d.title
         let place = s.map { $0.name == "对话" ? ($0.place ?? $0.name) : $0.name } ?? d.place ?? d.title
         Text(verbatim: "\(clock(d.a)) – \(clock(d.b)) · \(displayName(place))").font(.system(size: 13).monospacedDigit()).foregroundStyle(Color.sub)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(displayName(title)).font(.system(size: 25, weight: .bold)).fixedSize(horizontal: false, vertical: true)
             if fix != nil || d.filled == true { Mine() } else if trust == "nopend" { Guess() }
         }
-        // 一句话：缺录音就说缺了什么；不然是录音总结的一句话
+        // 高密度摘要、分议题详记与待办直接展示在主视图，不再藏进折叠的「依据」里
         if trust == "nopend" || trust == "none" {
             Text(d.why.map { String(localized: "这段没有录音：\($0)。有没有说话、和谁说了什么，都不知道。") } ?? String(localized: "这段没有录音。有没有说话、和谁说了什么，都不知道。"))
                 .font(.system(size: 15.5)).foregroundStyle(amber).lineSpacing(3)
-        } else if let g = d.summ?.gist {
-            Text(g).font(.system(size: 15.5)).foregroundStyle(Color.primary.opacity(0.8)).lineSpacing(3).lineLimit(3)
+        } else if let summ = d.summ {
+            summaryBlocks(summ, at: d.a)
         }
         // 值得注意的（这段的卡片，最多两件）：0.18 起有 v5 复盘的段不再列卡片（12-08 之前的老数据还是列）
         let notes = s?.v5 == nil ? Array((d.cards ?? []).prefix(2)) : []
@@ -773,25 +798,101 @@ struct EpisodeView: View {
     }
 
     /// 连不上家里时：一段里手机上已有的（AI 判断、录音总结、建议），细节等连上再看
+    /// 把 `**关键词**` 渲染为高亮粗体，普通文字保持柔和，3 秒扫读抓重点。
+    private func highlighted(_ raw: String, size: CGFloat = 14.5) -> Text {
+        let parts = raw.components(separatedBy: "**")
+        return parts.enumerated().reduce(Text("")) { acc, item in
+            let isKey = item.offset % 2 == 1 && !item.element.isEmpty
+            let seg = isKey
+                ? Text(item.element).font(.system(size: size, weight: .semibold)).foregroundColor(Color.accentColor)
+                : Text(item.element).font(.system(size: size)).foregroundColor(Color.primary.opacity(0.86))
+            return acc + seg
+        }
+    }
+
+    private func pinSegment(_ summ: SummBody, at ms: Int) async {
+        guard !pinning, !pinned else { return }
+        pinning = true; defer { pinning = false }
+        let cleanGist = summ.gist.replacingOccurrences(of: "**", with: "")
+        let cleanPts = (summ.points ?? []).map { "• " + $0.replacingOccurrences(of: "**", with: "") }
+        let body = ([cleanGist] + cleanPts).filter { !$0.isEmpty }.joined(separator: "\n")
+        struct Reply: Decodable { let ok: Bool }
+        do {
+            let r = try await V5API.send("/v1/sparks", json: [
+                "title": summ.title,
+                "quote": body,
+                "topic": summ.topic ?? "其他",
+                "t": ms,
+                "saved": true,
+                "origin": "manual"
+            ], as: Reply.self)
+            if r.ok {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                pinned = true
+            }
+        } catch {}
+    }
+
+    @ViewBuilder private func summaryBlocks(_ summ: SummBody, at ms: Int) -> some View {
+        HStack(spacing: 6) {
+            if let tp = summ.topic, !tp.isEmpty, tp != "日常", tp != "其他" {
+                Text("#\(tp)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Color.accentColor, in: Capsule()).lineLimit(1)
+            }
+            ForEach((summ.tags ?? []).prefix(3), id: \.self) { t in
+                Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.14), in: Capsule()).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        if !summ.gist.isEmpty {
+            highlighted(summ.gist, size: 15.5).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
+        }
+        if let pts = summ.points, !pts.isEmpty {
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(Array(pts.enumerated()), id: \.offset) { _, p in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Circle().fill(Color.accentColor.opacity(0.75)).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                        highlighted(p, size: 14.5).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading).porcelain(20)
+        }
+        if let tds = summ.todos, !tds.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("待办与跟进").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color.orange)
+                ForEach(Array(tds.enumerated()), id: \.offset) { _, td in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "circle").font(.system(size: 11)).foregroundStyle(Color.orange)
+                        highlighted(td, size: 14).lineSpacing(2.5).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading).porcelain(20)
+        }
+        if !app.demoDay {
+            Button { Task { await pinSegment(summ, at: ms) } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: pinned ? "pin.fill" : "pin")
+                    Text(pinned ? "已整段摘进灵感库" : (pinning ? "正在摘入…" : "整段摘进灵感库"))
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(pinned ? Color.orange : Color.accentColor)
+                .frame(maxWidth: .infinity).padding(.vertical, 11)
+                .background((pinned ? Color.orange : Color.accentColor).opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).disabled(pinned || pinning)
+        }
+    }
+
     @ViewBuilder private func offline(_ s: DayScene) -> some View {
         StaleBanner(at: app.dayStale ?? Date(), segment: true) { Task { err = nil; await load() } }
         Text(verbatim: "\(clock(s.a)) – \(clock(s.b)) · \(span(s.b - s.a))").font(.system(size: 13).monospacedDigit()).foregroundStyle(Color.sub)
-        HStack(spacing: 6) { Image(systemName: s.icon).foregroundStyle(s.tint); Text(displayName(s.name)).font(.system(size: 14, weight: .semibold)).foregroundStyle(s.tint) }
-        Text(s.doing).font(.system(size: 25, weight: .bold))
-        if let j = s.judge {
-            box("AI 判断", "sparkles", .purple, trailing: j.sure.map { String(localized: "把握 \($0)") }) {
-                ForEach(j.why ?? [], id: \.self) { w in HStack(alignment: .firstTextBaseline, spacing: 8) { Text("·").foregroundStyle(Color.purple).bold(); Text(w).font(.system(size: 14)) } }
-                if let b = j.body { Text(b).font(.system(size: 13.5)).foregroundStyle(Color.sub) }
-            }
-        }
+        Text(s.summ?.title.isEmpty == false ? s.summ!.title : s.doing).font(.system(size: 25, weight: .bold)).fixedSize(horizontal: false, vertical: true)
         if let sm = s.summ {
-            box("录音总结", "mic") {
-                Text(sm.title).font(.system(size: 16, weight: .bold))
-                Text(sm.gist).font(.system(size: 14.5)).lineSpacing(3).foregroundStyle(Color.primary.opacity(0.85))
-            }
+            summaryBlocks(sm, at: s.a)
         }
-        Text("心率、在哪、和谁说了多少，连上家里后才看得到。").font(.system(size: 12.5)).foregroundStyle(Color.sub)
-        if let t = s.judge?.tip { TipBox(title: "建议", text: t) }
+        Text("心率、在哪、和谁说了多少，连上 Mac 后可查看。").font(.system(size: 12.5)).foregroundStyle(Color.sub)
     }
 
     @ViewBuilder private func heartSection(_ d: SceneDetail) -> some View {
@@ -854,17 +955,21 @@ struct EpisodeView: View {
     @ViewBuilder private func sleepSection(_ list: [SceneDetail.Signals.Sleep], _ sig: SceneDetail.Signals) -> some View {
         let order: [(String, Color)] = [("深睡", Color(red: 0.24, green: 0.2, blue: 0.7)), ("核心", Color(red: 0.4, green: 0.45, blue: 0.95)), ("快速眼动", Color(red: 0.45, green: 0.75, blue: 0.98)), ("醒着", Color(red: 1, green: 0.55, blue: 0.4)), ("睡着", Color(red: 0.4, green: 0.45, blue: 0.95))]
         ForEach(Array(list.enumerated()), id: \.offset) { _, x in
-            box("睡眠", "bed.double.fill", .indigo, trailing: "\(x.from) – \(x.to)") {
-                HStack(spacing: 22) {
-                    big(hm(x.asleep_min), "睡着")
-                    if let d = x.stages["深睡"] { big(hm(d), "深睡") }
-                    if let w = x.wake_n, w > 0 { big(String(localized: "\(w) 次"), "醒来") }
+            box("睡眠", "bed.double.fill", .indigo, trailing: x.from.map { "\($0) – \(x.to)" } ?? String(localized: "约 \(x.to) 醒")) {
+                if let asleep = x.asleep_min, let stages = x.stages {
+                    HStack(spacing: 22) {
+                        big(hm(asleep), "睡着")
+                        if let d = stages["深睡"] { big(hm(d), "深睡") }
+                        if let w = x.wake_n, w > 0 { big(String(localized: "\(w) 次"), "醒来") }
+                    }
+                    let tot = max(1, order.compactMap { stages[$0.0] }.reduce(0, +))
+                    GeometryReader { g in
+                        HStack(spacing: 2) { ForEach(order.filter { stages[$0.0] != nil }, id: \.0) { p in RoundedRectangle(cornerRadius: 3).fill(p.1).frame(width: max(2, (g.size.width - 8) * CGFloat(stages[p.0]!) / CGFloat(tot))) } }
+                    }.frame(height: 12)
+                    HStack(spacing: 12) { ForEach(order.filter { stages[$0.0] != nil }, id: \.0) { p in HStack(spacing: 4) { Circle().fill(p.1).frame(width: 8, height: 8); Text(String(localized: "\(displayName(p.0)) \(stages[p.0]!) 分")).font(.system(size: 12)) } } }
+                } else if let note = x.note {
+                    Text(note).font(.system(size: 13.5)).foregroundStyle(Color.sub)
                 }
-                let tot = max(1, order.compactMap { x.stages[$0.0] }.reduce(0, +))
-                GeometryReader { g in
-                    HStack(spacing: 2) { ForEach(order.filter { x.stages[$0.0] != nil }, id: \.0) { p in RoundedRectangle(cornerRadius: 3).fill(p.1).frame(width: max(2, (g.size.width - 8) * CGFloat(x.stages[p.0]!) / CGFloat(tot))) } }
-                }.frame(height: 12)
-                HStack(spacing: 12) { ForEach(order.filter { x.stages[$0.0] != nil }, id: \.0) { p in HStack(spacing: 4) { Circle().fill(p.1).frame(width: 8, height: 8); Text(String(localized: "\(displayName(p.0)) \(x.stages[p.0]!) 分")).font(.system(size: 12)) } } }
                 let extra = [sig.spo2.map { String(localized: "血氧平均 \(Int($0.avg.rounded()))%，最低 \(Int(($0.min ?? $0.avg).rounded()))%") }, sig.temp.map { String(localized: "手腕温度 \(String(format: "%.1f", $0))℃") }].compactMap { $0 }
                 if !extra.isEmpty { Text(extra.joined(separator: " · ")).font(.system(size: 12.5)).foregroundStyle(Color.sub) }
             }

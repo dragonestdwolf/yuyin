@@ -49,7 +49,7 @@ extension UIColor {
 
 /// 瓷白卡片：白 94% + 细描边 + 顶部一道高光 + 很淡的投影
 struct Porcelain: ViewModifier {
-    var radius: CGFloat = 22
+    var radius: CGFloat = 20
     var fill: Color = V5.card
     var stroke: Color = V5.border
     @Environment(\.colorScheme) private var scheme
@@ -64,7 +64,7 @@ struct Porcelain: ViewModifier {
 }
 
 extension View {
-    func porcelain(_ radius: CGFloat = 22, fill: Color = V5.card, stroke: Color = V5.border) -> some View { modifier(Porcelain(radius: radius, fill: fill, stroke: stroke)) }
+    func porcelain(_ radius: CGFloat = 20, fill: Color = V5.card, stroke: Color = V5.border) -> some View { modifier(Porcelain(radius: radius, fill: fill, stroke: stroke)) }
 }
 
 /// 页面底：画布色 + 顶部雾气

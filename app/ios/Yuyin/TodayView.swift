@@ -50,6 +50,17 @@ struct TodayStream: View {
     var xray: Bool
     var open: (Int) -> Void
     var fillGap: (Int, Int) -> Void
+    @State private var activeTopic: String? = nil
+
+    private var dayTopics: [String] {
+        var seen = Set<String>(), out = [String]()
+        for s in scenes {
+            if let tp = s.summ?.topic?.trimmingCharacters(in: .whitespaces), !tp.isEmpty, tp != "日常", tp != "其他", !seen.contains(tp) {
+                seen.insert(tp); out.append(tp)
+            }
+        }
+        return out
+    }
 
     private var items: [StreamItem] {
         let rows = DayRows.build(scenes, wake: day.lanes?.wake, now: nowMs(), isToday: isToday)
@@ -71,11 +82,15 @@ struct TodayStream: View {
         (s.isTravel || s.ms < 15 * 60_000) && s.clear < 8 && s.sparkN == 0 && s.v5?.good == nil && s.v5?.improve == nil
     }
     private func keep(_ it: StreamItem) -> Bool {
+        if let tp = activeTopic {
+            if case .scene(let s, _) = it { return s.summ?.topic == tp }
+            return false
+        }
         switch (lens, it) {
         case (.all, _): return true
         case (.focus, .scene(_, let minor)): return !minor
         case (.focus, .gap): return true
-        case (.stress, .scene(let s, _)): return (s.stress ?? 0) >= 40 || s.v5?.improve != nil
+        case (.stress, .scene(let s, _)): return (s.stress ?? 0) >= 40
         case (.spark, .scene(let s, _)): return s.sparkN > 0
         default: return false
         }
@@ -128,17 +143,32 @@ struct TodayStream: View {
 
     private func lensBar(_ all: [StreamItem]) -> some View {
         let n = all.filter { if case .scene = $0 { return true }; return false }.count
-        let names: [(Lens, String)] = [(.focus, String(localized: "只看重点")), (.stress, String(localized: "压力波动")), (.spark, String(localized: "含灵感段")), (.all, String(localized: "全部 \(n)"))]
-        return HStack(spacing: 6) {
-            ForEach(names, id: \.0) { k, label in
-                Button { withAnimation(.easeInOut(duration: 0.18)) { lens = k } } label: {
-                    Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(lens == k ? V5.bg : V5.sub)
+        let topics = dayTopics
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = nil; lens = .focus } } label: {
+                    let on = activeTopic == nil && lens == .focus
+                    Text("只看重点").font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? V5.bg : V5.sub)
                         .padding(.horizontal, 11).padding(.vertical, 6)
-                        .background(lens == k ? AnyShapeStyle(V5.ink) : AnyShapeStyle(V5.card), in: Capsule())
-                        .overlay(Capsule().strokeBorder(lens == k ? .clear : V5.border, lineWidth: 0.5))
+                        .background(on ? AnyShapeStyle(V5.ink) : AnyShapeStyle(V5.card), in: Capsule())
+                        .overlay(Capsule().strokeBorder(on ? .clear : V5.border, lineWidth: 0.5))
+                }.buttonStyle(.plain)
+                ForEach(topics, id: \.self) { tp in
+                    let on = activeTopic == tp
+                    Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = on ? nil : tp } } label: {
+                        Text("#\(tp)").font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? V5.bg : V5.accent)
+                            .padding(.horizontal, 11).padding(.vertical, 6)
+                            .background(on ? AnyShapeStyle(V5.accent) : AnyShapeStyle(V5.accentSoft), in: Capsule())
+                    }.buttonStyle(.plain)
+                }
+                Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = nil; lens = .all } } label: {
+                    let on = activeTopic == nil && lens == .all
+                    Text("全部 \(n)").font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? V5.bg : V5.sub)
+                        .padding(.horizontal, 11).padding(.vertical, 6)
+                        .background(on ? AnyShapeStyle(V5.ink) : AnyShapeStyle(V5.card), in: Capsule())
+                        .overlay(Capsule().strokeBorder(on ? .clear : V5.border, lineWidth: 0.5))
                 }.buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
         }
     }
 
@@ -181,20 +211,23 @@ struct TodayStream: View {
                 HStack(spacing: 6) {
                     Text("\(clock(s.a)) – \(clock(s.b)) · \(displayName(s.name == "对话" ? (s.place ?? "对话") : s.name))").font(.system(size: 11.5, weight: .medium).monospacedDigit()).foregroundStyle(V5.faint).lineLimit(1)
                     Spacer(minLength: 4)
-                    V5Chip(text: s.yours ? String(localized: "你写的") : m.0, color: s.yours ? V5.accent : m.1, bg: s.yours ? V5.accentSoft : m.2)
-                }
-                Text(s.doing).font(.system(size: 16, weight: .bold)).foregroundStyle(V5.ink).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                if let narr { Text(narr).font(.system(size: 13.5)).foregroundStyle(s.missing ? V5.amber : V5.sub).lineSpacing(2).lineLimit(3).multilineTextAlignment(.leading) }
-                if let q = s.v5?.quote, !s.missing {
-                    Text("「\(q.text)」").font(.system(size: 13.5)).foregroundStyle(V5.ink.opacity(0.82)).lineSpacing(2).multilineTextAlignment(.leading)
-                        .padding(.leading, 10).overlay(alignment: .leading) { Capsule().fill(V5.accent.opacity(0.5)).frame(width: 2.5) }
-                }
-                if s.v5?.good != nil || s.v5?.improve != nil {
-                    VStack(alignment: .leading, spacing: 5) {
-                        if let g = s.v5?.good { fb("做得好", g, V5.green, V5.greenSoft) }
-                        if let i = s.v5?.improve { fb("可改进", i, V5.amber, V5.amberSoft) }
+                    if let tp = s.summ?.topic, !tp.isEmpty, tp != "日常", tp != "其他", !s.missing {
+                        V5Chip(text: "#\(tp)", color: V5.accent, bg: V5.accentSoft)
+                    } else {
+                        V5Chip(text: s.yours ? String(localized: "你写的") : m.0, color: s.yours ? V5.accent : m.1, bg: s.yours ? V5.accentSoft : m.2)
                     }
                 }
+                Text(s.yours ? s.doing : (s.summ?.title.isEmpty == false ? s.summ!.title : s.doing)).font(.system(size: 16, weight: .bold)).foregroundStyle(V5.ink).lineLimit(1)
+                if let tags = s.summ?.tags, !tags.isEmpty, !s.missing {
+                    HStack(spacing: 6) {
+                        ForEach(tags.prefix(3), id: \.self) { t in
+                            Text(t).font(.system(size: 11, weight: .medium)).foregroundStyle(V5.accent)
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(V5.accentSoft, in: Capsule()).lineLimit(1)
+                        }
+                    }
+                }
+                if let narr { Text(narr.replacingOccurrences(of: "**", with: "")).font(.system(size: 13.5)).foregroundStyle(s.missing ? V5.amber : V5.sub).lineSpacing(2).lineLimit(2).multilineTextAlignment(.leading) }
                 HStack(spacing: 6) {
                     Text(s.whoLine).font(.system(size: 11.5)).foregroundStyle(V5.faint)
                     Spacer()

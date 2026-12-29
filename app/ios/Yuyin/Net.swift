@@ -81,6 +81,7 @@ final class ServerLink: ObservableObject {
     private var timer: Timer?
     private var ticks = 0
     private var started = false
+    private var needsReprobe = false
     private var lastProbe = Date.distantPast
     var onChange: (() -> Void)?               // 连上了：让上传队列再试一次
 
@@ -146,8 +147,9 @@ final class ServerLink: ObservableObject {
     }
 
     func probeAll() async {
-        guard !testing else { return }
+        if testing { needsReprobe = true; return }
         testing = true
+        needsReprobe = false
         lastProbe = Date()
         let list = endpoints
         for e in list where probes[e.id] == nil || probes[e.id] == .down || probes[e.id] == .unknown { probes[e.id] = .trying }
@@ -161,6 +163,10 @@ final class ServerLink: ObservableObject {
         testing = false
         choose()
         if active != nil, paired { await refreshConfig() }
+        if needsReprobe {
+            needsReprobe = false
+            await probeAll()
+        }
     }
 
     /// 上传没成功时叫一声：过 2 秒重新试一遍地址。
@@ -182,7 +188,8 @@ final class ServerLink: ObservableObject {
 
     private func choose() {
         let before = uploadBase.value
-        active = endpoints.first { allowed($0) && isUp($0) }
+        let up = endpoints.filter { allowed($0) && isUp($0) }
+        active = up.first { !(expensive && !cellularOK && $0.kind != "lan") } ?? up.first
         paired = !Config.token.isEmpty
         apiBase.value = active.flatMap { URL(string: $0.url) }
         let blockedByCellular = active != nil && expensive && !cellularOK && active?.kind != "lan"

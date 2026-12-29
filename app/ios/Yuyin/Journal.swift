@@ -5,8 +5,12 @@ private struct TransferStatus: View {
     @ObservedObject var ear: ChunkStore
     @EnvironmentObject var store: ChunkStore
     @EnvironmentObject var link: ServerLink
+    let queuedChunks: Int
+    let syncedLines: Int
+    let draftLines: Int
     var body: some View {
         let ms = ear.pendingMs + store.pendingMs
+        let pendingPacks = (ms + 9_999) / 10_000
         Section {
             if let error = ear.writeError ?? store.writeError {
                 Label("保存失败：" + error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -14,21 +18,44 @@ private struct TransferStatus: View {
             NavigationLink { ServiceView() } label: {
                 LabeledContent("同步到 Mac", value: link.summary.0)
             }
-            if ms > 0 {
-                LabeledContent("手机待传", value: "\((ms + 999) / 1000) 秒")
-                if link.paired {
-                    Button("重新同步") {
-                        USBLink.shared.ensureRunning()
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(300))
-                            await link.probeAll()
-                            store.kick()
-                            ear.kick()
-                        }
+            LabeledContent("手机待传") {
+                if ms > 0 {
+                    Text("\(dur(ms))（\(pendingPacks) 包）").foregroundStyle(.orange)
+                } else {
+                    Text("已全部同步").foregroundStyle(.green)
+                }
+            }
+            LabeledContent("Mac 转写") {
+                if queuedChunks > 0 {
+                    Text("排队转写中 · 约 \(queuedChunks * 10) 秒").foregroundStyle(.orange)
+                } else if draftLines > 0 {
+                    Text("已转 \(syncedLines) 句 · \(draftLines) 句定稿中").foregroundStyle(.secondary)
+                } else {
+                    Text("已转 \(syncedLines) 句").foregroundStyle(.secondary)
+                }
+            }
+            if ms > 0 && link.paired {
+                Button(ear.uploading || store.uploading ? "正在同步…" : "立即同步") {
+                    USBLink.shared.ensureRunning()
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(300))
+                        await link.probeAll()
+                        store.kick()
+                        ear.kick()
                     }
                 }
             }
         }
+    }
+}
+
+private func pinHighlighted(_ raw: String, size: CGFloat = 14) -> Text {
+    let parts = raw.components(separatedBy: "**")
+    return parts.enumerated().reduce(Text("")) { acc, item in
+        let isKey = item.offset % 2 == 1 && !item.element.isEmpty
+        return acc + (isKey
+            ? Text(item.element).font(.system(size: size, weight: .semibold)).foregroundColor(.accentColor)
+            : Text(item.element).font(.system(size: size)).foregroundColor(.primary.opacity(0.88)))
     }
 }
 
@@ -37,46 +64,117 @@ private struct History: View {
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var ear: Headset
     @EnvironmentObject var link: ServerLink
+    @State private var mode = 0         // 0: 已整理要点（可直接 Pin 灵感）, 1: 全部原话
     @State private var query = ""
     @State private var calendar = false
     @State private var lines = [Line]()
+    @State private var queued = 0
+    @State private var pinned = Set<String>()
     @State private var error: String?
     @State private var busy = false
     private var matches: [Line] {
         query.isEmpty ? lines : lines.filter { $0.text.localizedCaseInsensitiveContains(query) }
     }
+    private var cookedScenes: [DayScene] {
+        guard app.demoDay || app.day?.date == app.dateKey else { return [] }
+        return app.scenes.filter { !$0.missing && $0.summ != nil }.sorted { $0.a > $1.a }
+    }
+    private var draftCount: Int { lines.filter { $0.draft == true }.count }
+
     var body: some View {
         NavigationStack {
             List {
                 if query.isEmpty {
                     if app.demoDay { Label("演示记录", systemImage: "info.circle") }
                     else {
-                        TransferStatus(ear: ear.store)
+                        TransferStatus(ear: ear.store, queuedChunks: queued, syncedLines: lines.count, draftLines: draftCount)
+                    }
+                    Section {
+                        Picker("视图", selection: $mode) {
+                            Text("已整理 · 可摘灵感").tag(0)
+                            Text("全部原话（\(lines.count)）").tag(1)
+                        }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                     }
                 }
-                Section {
-                    if let error { Text(error).foregroundStyle(.secondary) }
-                    if matches.isEmpty {
-                        if busy { ProgressView() }
-                        else if !query.isEmpty { ContentUnavailableView.search(text: query) }
-                        else {
-                            ContentUnavailableView("还没有记录", systemImage: "waveform",
-                                description: Text(link.paired ? "录音同步并转写后会出现在这里。" : "可以先录音，配对 Mac 后再同步转写。"))
+                if mode == 0 && query.isEmpty {
+                    if cookedScenes.isEmpty {
+                        Section {
+                            ContentUnavailableView("暂无已整理段落", systemImage: "sparkles",
+                                description: Text(lines.isEmpty ? "录音同步并转写后会自动整理到这里。" : "正在后台提炼要点，可先切到「全部原话」查看。"))
+                        }
+                    } else {
+                        ForEach(cookedScenes) { sc in
+                            if let sm = sc.summ {
+                                let segKey = "\(sc.a)"
+                                let isPinned = pinned.contains(segKey)
+                                Section {
+                                    NavigationLink { EpisodeView(date: app.dateKey, a: sc.a) } label: {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack(spacing: 6) {
+                                                Text(sm.title.isEmpty ? sc.doing : sm.title).font(.headline)
+                                                Spacer(minLength: 4)
+                                                if let tp = sm.topic, !tp.isEmpty, tp != "日常", tp != "其他" {
+                                                    Text("#\(tp)").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                                                        .padding(.horizontal, 7).padding(.vertical, 2)
+                                                        .background(.blue, in: Capsule())
+                                                }
+                                            }
+                                            if let tags = sm.tags, !tags.isEmpty {
+                                                HStack(spacing: 5) {
+                                                    ForEach(tags.prefix(3), id: \.self) { t in
+                                                        Text(t).font(.caption2.weight(.medium)).foregroundStyle(.blue)
+                                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                                            .background(.blue.opacity(0.14), in: Capsule())
+                                                    }
+                                                }
+                                            }
+                                            pinHighlighted(sm.gist, size: 13.5).lineLimit(2)
+                                        }.padding(.vertical, 2)
+                                    }
+                                    ForEach(Array((sm.points ?? []).enumerated()), id: \.offset) { _, pt in
+                                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                            Circle().fill(.blue.opacity(0.75)).frame(width: 4, height: 4)
+                                            pinHighlighted(pt, size: 13.5).lineSpacing(2)
+                                        }
+                                    }
+                                    Button {
+                                        Task { await pinSegment(sm, at: sc.a) }
+                                    } label: {
+                                        Label(isPinned ? "已整段摘进灵感库" : "整段摘进灵感库", systemImage: isPinned ? "pin.fill" : "pin")
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(isPinned ? .orange : .blue)
+                                    }.disabled(isPinned || app.demoDay)
+                                } header: {
+                                    Text("\(Date(timeIntervalSince1970: Double(sc.a)/1000), style: .time) – \(Date(timeIntervalSince1970: Double(sc.b)/1000), style: .time) · \(sc.whoLine)")
+                                }
+                            }
                         }
                     }
-                    ForEach(matches) { line in
-                        NavigationLink { EntryDetail(line: line) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(line.text).lineLimit(3)
-                                HStack {
-                                    Text(Date(timeIntervalSince1970: Double(line.t)/1000), style: .time)
-                                    if line.draft == true { Text("初稿") }
-                                    if line.low == true || line.hide == true { Text("待核对") }
-                                }.font(.caption).foregroundStyle(.secondary)
-                            }.padding(.vertical, 3)
+                } else {
+                    Section {
+                        if let error { Text(error).foregroundStyle(.secondary) }
+                        if matches.isEmpty {
+                            if busy { ProgressView() }
+                            else if !query.isEmpty { ContentUnavailableView.search(text: query) }
+                            else {
+                                ContentUnavailableView("还没有记录", systemImage: "waveform",
+                                    description: Text(link.paired ? "录音同步并转写后会出现在这里。" : "可以先录音，配对 Mac 后再同步转写。"))
+                            }
                         }
-                    }
-                } header: { Text(app.date.formatted(date: .long, time: .omitted)) }
+                        ForEach(matches) { line in
+                            NavigationLink { EntryDetail(line: line) } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(line.text).lineLimit(3)
+                                    HStack {
+                                        Text(Date(timeIntervalSince1970: Double(line.t)/1000), style: .time)
+                                        if line.draft == true { Text("初稿").foregroundStyle(.orange) }
+                                        if line.low == true || line.hide == true { Text("待核对") }
+                                    }.font(.caption).foregroundStyle(.secondary)
+                                }.padding(.vertical, 3)
+                            }
+                        }
+                    } header: { Text(app.date.formatted(date: .long, time: .omitted)) }
+                }
             }
             .navigationTitle("记录")
             .searchable(text: $query, prompt: "搜索当天原话")
@@ -104,16 +202,39 @@ private struct History: View {
             }
         }
     }
+    private func pinSegment(_ sm: SummBody, at ms: Int) async {
+        struct Response: Decodable { let ok: Bool }
+        let cleanGist = sm.gist.replacingOccurrences(of: "**", with: "")
+        let cleanPts = (sm.points ?? []).map { "• " + $0.replacingOccurrences(of: "**", with: "") }
+        let body = ([cleanGist] + cleanPts).filter { !$0.isEmpty }.joined(separator: "\n")
+        do {
+            let r = try await V5API.send("/v1/sparks", json: [
+                "quote": body,
+                "title": sm.title,
+                "topic": sm.topic ?? "其他",
+                "t": ms,
+                "saved": true,
+                "origin": "manual"
+            ], as: Response.self)
+            if r.ok { pinned.insert("\(ms)") }
+        } catch {}
+    }
     private func load() async {
         let date = app.date, demo = app.demoDay
-        if demo { lines = (Demo.day(for: date)?.segments ?? []).flatMap(\.lines).sorted { $0.t > $1.t }; return }
+        if demo {
+            await app.refresh()
+            lines = (Demo.day(for: date)?.segments ?? []).flatMap(\.lines).sorted { $0.t > $1.t }
+            return
+        }
         guard link.paired else { return }
+        async let refreshScenes: Void = app.refresh()
+        if let st = try? await Server.call("/v1/status"), let q = st["queued"] as? Int { queued = q }
         let key = "journal-" + app.dateKey
         if lines.isEmpty, let cached = Cache.load(key, as: [Line].self) { lines = cached.0 }
         busy = true
         defer { busy = false }
         let start = Calendar.current.startOfDay(for: date)
-        guard let end = Calendar.current.date(byAdding: .day, value: 1, to: start) else { return }
+        guard let end = Calendar.current.date(byAdding: .day, value: 1, to: start) else { _ = await refreshScenes; return }
         var cursor: String?
         var result = [Line]()
         do {
@@ -122,12 +243,13 @@ private struct History: View {
                 try Task.checkCancellation()
                 result += page.0; cursor = page.1
             } while cursor != nil
-            guard app.date == date, !app.demoDay else { return }
+            guard app.date == date, !app.demoDay else { _ = await refreshScenes; return }
             lines = result.sorted { $0.t > $1.t }; error = nil
             if let data = try? JSONEncoder().encode(lines) { Cache.save(key, data) }
         } catch {
             if !Task.isCancelled && app.date == date { self.error = "无法刷新，请检查 Mac 连接。已缓存的记录仍可查看。" }
         }
+        _ = await refreshScenes
     }
 }
 
@@ -203,78 +325,136 @@ struct Ideas: View {
     @EnvironmentObject var link: ServerLink
     @StateObject private var model = SummaryModel()
     @State private var saved = false
+    @State private var activeTopic: String? = nil
     @State private var search = ""
     @State private var ask = false
     @State private var synthesis = false
     @State private var rescue = false
     @State private var insight: Insight?
     @State private var seed = ""
+
+    private var rawEntries: [SparkItem] {
+        (saved ? model.saved : model.recent)?.sparks ?? []
+    }
+    private var topics: [String] {
+        var seen = Set<String>(), out = [String]()
+        for sp in rawEntries {
+            let tp = (sp.topic ?? "").trimmingCharacters(in: .whitespaces)
+            if !tp.isEmpty, tp != "其他", tp != "日常", !seen.contains(tp) { seen.insert(tp); out.append(tp) }
+        }
+        return out
+    }
     private var entries: [SparkItem] {
-        ((saved ? model.saved : model.recent)?.sparks ?? []).filter {
-            search.isEmpty || ($0.title + $0.quote).localizedCaseInsensitiveContains(search)
+        rawEntries.filter { sp in
+            let topicOK = activeTopic == nil || sp.topic == activeTopic
+            let searchOK = search.isEmpty || (sp.title + sp.quote + (sp.topic ?? "")).localizedCaseInsensitiveContains(search)
+            return topicOK && searchOK
         }
     }
+
     var body: some View {
         NavigationStack {
-            List {
-                if app.demoDay { Label("演示灵感", systemImage: "info.circle") }
-                if let message = model.error { Text(message).foregroundStyle(.secondary) }
-                if !saved, search.isEmpty, let items = model.insights?.insights, !items.isEmpty {
-                    Section {
-                        HStack(spacing: 14) {
-                            FeatureIcon(symbol: "sparkles")
-                            Text("灵感总结").font(.headline)
-                        }.padding(.vertical, 6).listRowSeparator(.hidden)
-                        ForEach(items) { item in
-                            Button { insight = item } label: {
-                                HStack { Text(item.title).foregroundStyle(.primary); Spacer(); Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary) }
-                            }.buttonStyle(.plain).padding(.vertical, 5)
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if app.demoDay {
+                        Label("演示灵感", systemImage: "info.circle").font(.subheadline).foregroundStyle(V5.sub)
                     }
-                }
-                Section {
-                    Picker("范围", selection: $saved) {
-                        Text("最近").tag(false)
-                        Text("已收藏").tag(true)
-                    }.pickerStyle(.segmented)
-                    if entries.isEmpty {
-                        ContentUnavailableView {
-                            FeatureIcon(symbol: "lightbulb")
-                            Text(search.isEmpty ? (saved ? "还没有收藏" : "还没有灵感") : "没有匹配的灵感")
-                        } description: {
-                            Text(search.isEmpty ? (saved ? "在灵感上左滑即可收藏。" : "在记录中打开一句原话，选择“加入灵感”。") : "试试其他关键词。")
-                        }
+                    if let message = model.error {
+                        Text(message).font(.subheadline).foregroundStyle(V5.sub)
+                            .padding(14).frame(maxWidth: .infinity, alignment: .leading).porcelain(20)
                     }
-                    ForEach(entries) { sp in
-                        NavigationLink {
-                            IdeaDetail(item: sp, model: model)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(sp.title).font(.headline)
-                                if sp.quote != sp.title { Text(sp.quote).lineLimit(2).foregroundStyle(.secondary) }
-                                if sp.saved { Label("已收藏", systemImage: "star.fill").font(.caption).foregroundStyle(.orange) }
+
+                    // 范围切换 + 按项目主题横向粗筛（与「今日」完全同一套设计语言）
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            scopePill("最近", count: model.recent?.sparks.count ?? 0, active: !saved) { saved = false; activeTopic = nil }
+                            scopePill("已收藏", count: model.saved?.sparks.count ?? 0, active: saved) { saved = true; activeTopic = nil }
+                            Spacer()
+                        }
+                        if !topics.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(topics, id: \.self) { tp in
+                                        let on = activeTopic == tp
+                                        Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = on ? nil : tp } } label: {
+                                            Text("#\(tp)").font(.system(size: 12, weight: .semibold))
+                                                .foregroundStyle(on ? V5.bg : V5.accent)
+                                                .padding(.horizontal, 11).padding(.vertical, 6)
+                                                .background(on ? AnyShapeStyle(V5.accent) : AnyShapeStyle(V5.accentSoft), in: Capsule())
+                                        }.buttonStyle(.plain)
+                                    }
+                                }
                             }
-                        }.swipeActions {
-                            Button(sp.saved ? "取消收藏" : "收藏") { Task { await model.star(sp) } }.tint(.orange)
                         }
                     }
-                } footer: { if !saved { Text("最近的灵感保留 48 小时，收藏后长期保留。") } }
+
+                    // 跨天洞察总结卡（仅「最近」视图显示）
+                    if !saved, search.isEmpty, activeTopic == nil, let items = model.insights?.insights, !items.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "sparkles").font(.subheadline.weight(.semibold)).foregroundStyle(V5.accent)
+                                Text("跨天洞察").font(.system(size: 14, weight: .bold)).foregroundStyle(V5.ink)
+                                Spacer()
+                                Text("\(items.count) 条").font(.caption).foregroundStyle(V5.faint)
+                            }
+                            ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                                if idx > 0 { Divider().overlay(Color.white.opacity(0.08)) }
+                                Button { insight = item } label: {
+                                    HStack(alignment: .center, spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(item.title).font(.system(size: 14.5, weight: .semibold)).foregroundStyle(V5.ink).multilineTextAlignment(.leading)
+                                            if let sub = item.sub, !sub.isEmpty {
+                                                Text(sub).font(.system(size: 12.5)).foregroundStyle(V5.sub).lineLimit(1)
+                                            }
+                                        }
+                                        Spacer(minLength: 4)
+                                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(V5.faint)
+                                    }.padding(.vertical, 4).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            }
+                        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).porcelain(20)
+                    }
+
+                    // 灵感库卡片流（一段一段的独立 20pt 大卡片）
+                    if entries.isEmpty {
+                        VStack(spacing: 12) {
+                            FeatureIcon(symbol: "lightbulb")
+                            Text(search.isEmpty ? (saved ? "还没有收藏的灵感" : "还没有灵感") : "没有匹配的灵感")
+                                .font(.headline).foregroundStyle(V5.ink)
+                            Text(search.isEmpty ? (saved ? "点卡片右上角星标，或在「今日」整段摘入灵感库。" : "在「今日」点进任意一段，点击「整段摘进灵感库」。") : "换个关键词试试。")
+                                .font(.subheadline).foregroundStyle(V5.sub).multilineTextAlignment(.center)
+                        }.padding(28).frame(maxWidth: .infinity).porcelain(20)
+                    } else {
+                        LazyVStack(spacing: 12) {
+                            ForEach(entries) { sp in
+                                ideaCard(sp)
+                            }
+                        }
+                        if !saved {
+                            Text("最近灵感保留 48 小时，收藏后长期保留。").font(.caption).foregroundStyle(V5.faint).frame(maxWidth: .infinity, alignment: .center).padding(.top, 4)
+                        }
+                    }
+                }.padding(.horizontal, 16).padding(.vertical, 10).padding(.bottom, 28)
             }
-            .scrollContentBackground(.hidden).background(Color.black)
+            .background(V5Background())
             .navigationTitle("灵感")
-            .searchable(text: $search, prompt: "搜索灵感")
+            .searchable(text: $search, prompt: "搜索灵感或主题")
             .toolbar {
                 Menu {
                     Button("提问", systemImage: "text.bubble") { seed = ""; ask = true }
                     Button("汇总收藏", systemImage: "doc.text") { synthesis = true }
                     Button("查看已过滤的灵感", systemImage: "line.3.horizontal.decrease.circle") { rescue = true }
                 } label: { Image(systemName: "ellipsis").font(.title3).foregroundStyle(.white)
-                    .frame(width: 44, height: 44).background(.white.opacity(0.11), in: Circle()).accessibilityLabel("更多操作") }
+                    .frame(width: 40, height: 40).background(.white.opacity(0.11), in: Circle()).accessibilityLabel("更多操作") }
                 .disabled(!link.paired && !app.demoDay)
             }
             .task(id: String(app.demoDay) + String(link.paired)) {
-                model.insights = nil; model.saved = nil; model.recent = nil; model.error = nil
-                if link.paired || app.demoDay { await model.load() }
+                model.error = nil
+                if !link.paired && !app.demoDay {
+                    model.insights = nil; model.saved = nil; model.recent = nil
+                } else {
+                    await model.load()
+                }
             }
             .refreshable { await model.load() }
             .sheet(isPresented: $ask) { AskAISheet(seed: seed) { Task { await model.load() } } }
@@ -289,7 +469,11 @@ struct Ideas: View {
                             if let tip = item.tip { Text(tip) }
                         }
                         Section("依据") { ForEach(item.evidence, id: \.self) { Text($0) } }
-                        Button("继续提问") { seed = item.title; insight = nil; ask = true }
+                        Button("继续提问") {
+                            seed = item.title
+                            insight = nil
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { ask = true }
+                        }
                         if item.can_done == true {
                             Button("标记完成") {
                                 Task {
@@ -302,11 +486,51 @@ struct Ideas: View {
                                 }
                             }
                         }
-                    }.navigationTitle("总结").navigationBarTitleDisplayMode(.inline)
+                    }.navigationTitle("洞察详情").navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button("完成") { insight = nil } }
                 }
             }
         }
+    }
+
+    private func scopePill(_ label: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.easeInOut(duration: 0.18)) { action() } } label: {
+            Text(count > 0 ? "\(label) \(count)" : label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(active ? V5.bg : V5.sub)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(active ? AnyShapeStyle(V5.ink) : AnyShapeStyle(V5.card), in: Capsule())
+                .overlay(Capsule().strokeBorder(active ? .clear : V5.border, lineWidth: 0.5))
+        }.buttonStyle(.plain)
+    }
+
+    private func ideaCard(_ sp: SparkItem) -> some View {
+        NavigationLink {
+            IdeaDetail(item: sp, model: model)
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 6) {
+                    if let tp = sp.topic, !tp.isEmpty, tp != "其他", tp != "日常" {
+                        V5Chip(text: "#\(tp)", color: V5.accent, bg: V5.accentSoft)
+                    }
+                    if let when = sp.when, !when.isEmpty {
+                        Text(when).font(.system(size: 11.5)).foregroundStyle(V5.faint).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Button { Task { await model.star(sp) } } label: {
+                        Image(systemName: sp.saved ? "star.fill" : "star")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(sp.saved ? .orange : V5.faint)
+                            .padding(4)
+                    }.buttonStyle(.plain)
+                }
+                Text(sp.title).font(.system(size: 16, weight: .bold)).foregroundStyle(V5.ink).multilineTextAlignment(.leading).lineLimit(2)
+                if sp.quote != sp.title {
+                    Text(sp.quote).font(.system(size: 13.5)).foregroundStyle(V5.sub).lineSpacing(3).multilineTextAlignment(.leading).lineLimit(4)
+                }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading).porcelain(20)
+        }.buttonStyle(.plain)
     }
 }
 
@@ -317,23 +541,61 @@ private struct IdeaDetail: View {
     @Environment(\.dismiss) var dismiss
     @StateObject private var player = ClipPlayer()
     var body: some View {
-        List {
-            Section {
-                Text(item.title).font(.headline)
-                Text(item.quote).textSelection(.enabled)
-                if let when = item.when { Text(when).foregroundStyle(.secondary) }
-            }
-            Button(item.saved ? "取消收藏" : "收藏", systemImage: item.saved ? "star.slash" : "star") {
-                Task { await model.star(item); dismiss() }
-            }
-            if let a = item.t_ms, let d = item.dur_ms {
-                Button(player.playing == nil ? "回听原声" : "停止回听", systemImage: player.playing == nil ? "play" : "stop") {
-                    player.toggle(id: item.id, a: a, b: a+d)
-                }.disabled(ear.active || DemoV5.on)
-            }
-            ShareLink(item: item.quote)
-        }.navigationTitle("灵感详情").navigationBarTitleDisplayMode(.inline)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        if let tp = item.topic, !tp.isEmpty, tp != "其他", tp != "日常" {
+                            V5Chip(text: "#\(tp)", color: V5.accent, bg: V5.accentSoft)
+                        }
+                        if let when = item.when { Text(when).font(.caption).foregroundStyle(V5.faint) }
+                        Spacer()
+                    }
+                    Text(item.title).font(.system(size: 20, weight: .bold)).foregroundStyle(V5.ink)
+                    Text(item.quote).textSelection(.enabled).font(.system(size: 15)).foregroundStyle(V5.ink.opacity(0.88)).lineSpacing(4)
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading).porcelain(20)
+
+                VStack(spacing: 0) {
+                    Button { Task { await model.star(item); dismiss() } } label: {
+                        SettingsRow(icon: item.saved ? "star.slash" : "star", tint: .orange, title: item.saved ? "取消收藏" : "收藏到灵感库")
+                    }.buttonStyle(.plain)
+                    if let a = item.t_ms, let d = item.dur_ms {
+                        Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 44)
+                        Button { player.toggle(id: item.id, a: a, b: a+d) } label: {
+                            SettingsRow(icon: player.playing == nil ? "play.fill" : "stop.fill", tint: .blue, title: player.playing == nil ? "回听原声" : "停止回听")
+                        }.buttonStyle(.plain).disabled(ear.active || DemoV5.on)
+                    }
+                    Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 44)
+                    ShareLink(item: item.quote) {
+                        SettingsRow(icon: "square.and.arrow.up", tint: .blue, title: "分享文字")
+                    }
+                }.porcelain(20)
+            }.padding(16)
+        }
+        .background(V5Background())
+        .navigationTitle("灵感详情").navigationBarTitleDisplayMode(.inline)
         .onDisappear { player.stopPlayback() }
+    }
+}
+
+/// 统一对齐的设置行：固定 24pt 左侧图标槽位，保证文字左缘绝对对齐
+private struct SettingsRow: View {
+    let icon: String
+    var tint: Color = .blue
+    let title: String
+    var value: String? = nil
+    var chevron: Bool = false
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 24, alignment: .center)
+            Text(title).font(.system(size: 16)).foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            if let value { Text(value).font(.system(size: 15)).foregroundStyle(.secondary) }
+            if chevron { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel)) }
+        }.padding(.horizontal, 16).padding(.vertical, 13).contentShape(Rectangle())
     }
 }
 
@@ -346,44 +608,101 @@ struct Preferences: View {
     @State private var pairing = false
     @State private var diagnostics = false
     @StateObject private var obs = ObsModel()
+
+    private func groupTitle(_ text: String) -> some View {
+        Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(V5.faint).padding(.leading, 8).padding(.top, 4)
+    }
+    private var rowDivider: some View {
+        Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 52)
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 14) {
-                        FeatureIcon(symbol: usesPendant ? "dot.radiowaves.left.and.right" : "headphones")
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(usesPendant ? pendant.name : (Config.demo ? "FreeClip 2" : ear.name)).font(.headline)
-                            Text(usesPendant ? "余音吊坠" : "FreeClip 2 · " + ear.status).font(.subheadline).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // 顶部设备卡片（统一 20pt 圆角）
+                    VStack(spacing: 0) {
+                        HStack(spacing: 14) {
+                            FeatureIcon(symbol: usesPendant ? "dot.radiowaves.left.and.right" : "headphones")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(usesPendant ? pendant.name : (Config.demo ? "FreeClip 2" : ear.name)).font(.headline)
+                                Text(usesPendant ? "余音吊坠" : "FreeClip 2 · " + ear.status).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }.padding(16)
+                        rowDivider
+                        if usesPendant {
+                            Button { pairing = true } label: {
+                                SettingsRow(icon: "dot.radiowaves.left.and.right", title: "管理吊坠", chevron: true)
+                            }.buttonStyle(.plain)
+                        } else {
+                            Button { ear.forget(); app.tab = 0 } label: {
+                                SettingsRow(icon: "arrow.triangle.2.circlepath", title: "重新选择耳机")
+                            }.buttonStyle(.plain).disabled(ear.active || app.demoDay)
                         }
-                    }.padding(.vertical, 8)
-                    if usesPendant {
-                        Button("管理吊坠") { pairing = true }
-                    } else {
-                        Button("重新选择耳机") { ear.forget(); app.tab = 0 }.disabled(ear.active || app.demoDay)
-                    }
-                }
-                Section("同步与存储") {
-                    NavigationLink { ServiceView() } label: { LabeledContent { Text(link.summary.0) } label: { Label("Mac", systemImage: "desktopcomputer") } }
-                    Toggle(isOn: $link.cellularOK) { Label("允许使用蜂窝数据", systemImage: "antenna.radiowaves.left.and.right") }
-                    NavigationLink { KeepView() } label: { Label("原始录音保留时间", systemImage: "archivebox") }
-                }
-                Section("识别与整理") {
-                    NavigationLink { EngineView() } label: { Label("转写引擎", systemImage: "waveform") }
-                    NavigationLink("我的声音") { VoiceView() }
-                    NavigationLink { FocusRulesView() } label: { Label("总结与专注规则", systemImage: "sparkles") }
-                }
-                Section {
-                    NavigationLink { PushView() } label: { Label("通知", systemImage: "bell") }
-                    NavigationLink { SourcesView() } label: { Label("其他数据来源", systemImage: "square.stack") }
-                    NavigationLink { LanguageView() } label: { Label("语言", systemImage: "globe") }
-                    Button("服务诊断") { diagnostics = true }
-                    Toggle("浏览演示数据", isOn: $app.demoDay)
-                        .disabled(ear.active || (usesPendant && pendant.link == .connected && !pendant.paused))
-                    LabeledContent("版本", value: AboutView.version)
-                }
+                    }.porcelain(20)
+
+                    groupTitle("同步与存储")
+                    VStack(spacing: 0) {
+                        NavigationLink { ServiceView() } label: {
+                            SettingsRow(icon: "desktopcomputer", title: "Mac", value: link.summary.0, chevron: true)
+                        }.buttonStyle(.plain)
+                        rowDivider
+                        HStack(spacing: 12) {
+                            Image(systemName: "antenna.radiowaves.left.and.right").font(.system(size: 16, weight: .medium)).foregroundStyle(.blue).frame(width: 24, alignment: .center)
+                            Toggle("允许使用蜂窝数据", isOn: $link.cellularOK).font(.system(size: 16))
+                        }.padding(.horizontal, 16).padding(.vertical, 9)
+                        rowDivider
+                        NavigationLink { KeepView() } label: {
+                            SettingsRow(icon: "archivebox", title: "原始录音保留时间", chevron: true)
+                        }.buttonStyle(.plain)
+                    }.porcelain(20)
+
+                    groupTitle("识别与整理")
+                    VStack(spacing: 0) {
+                        NavigationLink { EngineView() } label: {
+                            SettingsRow(icon: "waveform", title: "转写引擎", chevron: true)
+                        }.buttonStyle(.plain)
+                        rowDivider
+                        NavigationLink { VoiceView() } label: {
+                            SettingsRow(icon: "person.wave.2", title: "我的声音", chevron: true)
+                        }.buttonStyle(.plain)
+                        rowDivider
+                        NavigationLink { FocusRulesView() } label: {
+                            SettingsRow(icon: "sparkles", title: "总结与专注规则", chevron: true)
+                        }.buttonStyle(.plain)
+                    }.porcelain(20)
+
+                    groupTitle("通用与诊断")
+                    VStack(spacing: 0) {
+                        NavigationLink { PushView() } label: {
+                            SettingsRow(icon: "bell", title: "通知", chevron: true)
+                        }.buttonStyle(.plain)
+                        rowDivider
+                        NavigationLink { SourcesView() } label: {
+                            SettingsRow(icon: "square.stack", title: "其他数据来源", chevron: true)
+                        }.buttonStyle(.plain)
+                        rowDivider
+                        NavigationLink { LanguageView() } label: {
+                            SettingsRow(icon: "globe", title: "语言", chevron: true)
+                        }.buttonStyle(.plain)
+                        rowDivider
+                        Button { diagnostics = true } label: {
+                            SettingsRow(icon: "stethoscope", title: "服务诊断", chevron: true)
+                        }.buttonStyle(.plain)
+                        rowDivider
+                        HStack(spacing: 12) {
+                            Image(systemName: "eye").font(.system(size: 16, weight: .medium)).foregroundStyle(.blue).frame(width: 24, alignment: .center)
+                            Toggle("浏览演示数据", isOn: $app.demoDay).font(.system(size: 16))
+                                .disabled(ear.active || (usesPendant && pendant.link == .connected && !pendant.paused))
+                                .onChange(of: app.demoDay) { app.day = nil; app.todayData = nil; Task { await app.refresh() } }
+                        }.padding(.horizontal, 16).padding(.vertical, 9)
+                        rowDivider
+                        SettingsRow(icon: "info.circle", tint: .secondary, title: "版本", value: AboutView.version)
+                    }.porcelain(20)
+                }.padding(.horizontal, 16).padding(.vertical, 10).padding(.bottom, 28)
             }
-            .scrollContentBackground(.hidden).background(Color.black)
+            .background(V5Background())
             .navigationTitle("设置")
             .task { if link.paired { await link.refreshConfig() } }
             .sheet(isPresented: $pairing) { LinkSheet() }
@@ -494,7 +813,7 @@ struct Journal: View {
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }.padding(18).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
+                        }.padding(18).porcelain(20)
                     }.buttonStyle(.plain)
                 }.padding(20).frame(minHeight: g.size.height)
             }.scrollBounceBehavior(.basedOnSize)

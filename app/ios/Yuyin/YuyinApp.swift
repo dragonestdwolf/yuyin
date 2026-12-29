@@ -42,6 +42,7 @@ struct RootView: View {
             if phase == .active {
                 USBLink.shared.ensureRunning()
                 headset.store.kick()
+                app.store.kick()
             }
         }
         .onAppear {

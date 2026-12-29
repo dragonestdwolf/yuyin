@@ -203,13 +203,20 @@ struct FocusRulesView: View {
         List {
             if let p {
                 Section {
-                    ForEach(Array(p.topics.enumerated()), id: \.element.id) { i, t in
-                        Toggle(String("#" + displayName(t.label)), isOn: Binding(get: { t.on }, set: { v in var q = p; q.topics[i].on = v; save(q) }))
+                    ForEach(p.topics) { t in
+                        Toggle(String("#" + displayName(t.label)), isOn: Binding(get: { t.on }, set: { v in
+                            guard var q = self.p, let idx = q.topics.firstIndex(where: { $0.id == t.id }) else { return }
+                            q.topics[idx].on = v; save(q)
+                        }))
                     }.onDelete { idx in var q = p; q.topics.remove(atOffsets: idx); save(q) }
                     HStack {
+                        let clean = newTopic.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
                         TextField("加一个主题", text: $newTopic)
-                        Button("加") { var q = p; q.topics.append(.init(label: newTopic.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#")), on: true)); newTopic = ""; save(q) }
-                            .disabled(newTopic.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button("加") {
+                            guard var q = self.p, !clean.isEmpty, !q.topics.contains(where: { $0.label == clean }) else { return }
+                            q.topics.append(.init(label: clean, on: true)); newTopic = ""; save(q)
+                        }
+                        .disabled(clean.isEmpty || p.topics.contains(where: { $0.label == clean }))
                     }
                 } header: { Text("长期关注的主题") } footer: { Text("AI 挑灵感时按这几个主题归类；左滑删掉。") }
                 Section {

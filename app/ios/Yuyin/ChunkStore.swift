@@ -115,6 +115,7 @@ final class ChunkStore: ObservableObject {
         }
         frames.removeFirst(n)
         closedFrames += n
+        DispatchQueue.main.async { if self.writeError != nil { self.writeError = nil } }
         uploadNext()
     }
 
@@ -166,6 +167,11 @@ final class ChunkStore: ObservableObject {
                     try? FileManager.default.removeItem(at: f)          // 家里说收到了，才从手机删
                     self.publish(self.pending(), error: .some(nil), done: true)
                     self.uploadNext()
+                } else if code == 400 {
+                    log("丢弃坏包 \(f.lastPathComponent)（HTTP 400），避免阻塞队列")
+                    try? FileManager.default.removeItem(at: f)
+                    self.publish(self.pending(), error: .some(nil))
+                    self.uploadNext()
                 } else {
                     let why = code == 401 ? String(localized: "钥匙不对") : code == 429 ? String(localized: "试错太多次，10 分钟后再试") : err != nil ? String(localized: "家里连不上，先存在手机里") : String(localized: "家里的服务出错了（\(code)）")
                     self.publish(self.pending(), uploading: false, error: .some(why))
@@ -199,6 +205,7 @@ final class ChunkStore: ObservableObject {
                 try? FileManager.default.removeItem(at: f)
             }
             self.frames.removeAll(); self.cur = Data()
+            self.streamOpen = false; self.lastID = nil
             self.publish(self.pending())
         }
     }

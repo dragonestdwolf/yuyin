@@ -1,11 +1,12 @@
 <div align="center">
 
-<img src="docs/media/logo.png" width="96" alt="">
+<img src="docs/media/logo.png" width="88" alt="Yuyin FreeClip 2 Icon">
 
 # Yuyin · FreeClip 2 Edition
 
 **Turn the HUAWEI FreeClip 2 earbuds you already wear into a self-hosted, all-day AI voice memory. No soldering, no extra pendant, and your voice never leaves your machine.**
 
+<a href="https://github.com/dragonestdwolf/yuyin/releases/tag/v0.1"><img alt="Release: v0.1" src="https://img.shields.io/badge/release-v0.1-0f1012?style=flat-square"></a>
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0f1012?style=flat-square"></a>
 <img alt="iPhone, iOS 17+" src="https://img.shields.io/badge/iPhone-iOS%2017%2B-0f1012?style=flat-square&logo=apple">
 <img alt="Server: macOS or Linux" src="https://img.shields.io/badge/server-macOS%20%7C%20Linux-0f1012?style=flat-square">
@@ -15,16 +16,22 @@
 
 <br>
 
-<img src="docs/media/freeclip-closed.png" width="195" alt="Idle: 3D FreeClip 2 charging case closed">
-<img src="docs/media/freeclip-open.png" width="195" alt="Recording: 3D case opens with ear chime">
-<img src="docs/media/freeclip-today.png" width="195" alt="Today: dark Apple-native narrative timeline">
-<img src="docs/media/freeclip-ideas.png" width="195" alt="Ideas: AI-distilled insights and sparks">
+<table>
+  <tr>
+    <td align="center"><img src="docs/media/freeclip-open.png" width="185" alt="Record: 3D FreeClip 2 charging case"></td>
+    <td align="center"><img src="docs/media/freeclip-today.png" width="185" alt="Today: project topic timeline"></td>
+    <td align="center"><img src="docs/media/freeclip-ideas.png" width="185" alt="Ideas: curated card library"></td>
+    <td align="center"><img src="docs/media/freeclip-settings.png" width="185" alt="Settings: unified dark native UI"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Record</b> · 3D FreeClip 2</sub></td>
+    <td align="center"><sub><b>Today</b> · Topic Filter</sub></td>
+    <td align="center"><sub><b>Ideas</b> · Segment Pin</sub></td>
+    <td align="center"><sub><b>Settings</b> · Unified 20pt</sub></td>
+  </tr>
+</table>
 
-<br>
-
-<img src="docs/media/freeclip-widget.png" width="320" alt="iOS Home Screen Widget with 3D FreeClip 2 case, live timer and battery">
-
-<sub>Built-in demo data screenshots on iPhone — people and events are fictional. Based on <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a>, redesigned around HUAWEI FreeClip 2 direct capture, dark Apple-native SwiftUI, 3D charging case interaction, Home Screen widget, BLE battery reading, and wired USB sync.</sub>
+<sub>Built-in demo data screenshots on iPhone — people and events are fictional. Based on <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a>, redesigned around HUAWEI FreeClip 2 capture, unified pure-black 20pt Apple-native cards, project topic clustering, inline keyword highlighting, one-tap whole-segment pinning, async server ingestion, and Tailscale / wired USB sync.</sub>
 
 </div>
 

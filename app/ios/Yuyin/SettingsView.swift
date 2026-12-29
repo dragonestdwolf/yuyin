@@ -381,6 +381,7 @@ struct StatusHero: View {
 struct ServiceView: View {
     @EnvironmentObject var link: ServerLink
     @EnvironmentObject var store: ChunkStore
+    @EnvironmentObject var ear: Headset
     @State private var adding = false
     @State private var msg: String?
     @State private var editing = EditMode.inactive
@@ -436,7 +437,7 @@ struct ServiceView: View {
                 Toggle(isOn: $link.follow) { TwoLine(title: "跟着家里的电脑更新", sub: "电脑换了地址，手机下次连上时自动改这张表") }
             }
             Section {
-                Button(link.testing ? "在试…" : "全部测试一遍") { Task { await link.probeAll(); store.kick() } }.disabled(link.testing)
+                Button(link.testing ? "在试…" : "全部测试一遍") { Task { await link.probeAll(); store.kick(); ear.store.kick() } }.disabled(link.testing)
             }
         }
         .navigationTitle("转录服务").navigationBarTitleDisplayMode(.inline)
