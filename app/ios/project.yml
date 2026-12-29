@@ -10,6 +10,9 @@ configFiles:
   Debug: Config.xcconfig
   Release: Config.xcconfig
 packages:
+  swift-opus:
+    url: https://github.com/alta/swift-opus.git
+    revision: 5f0164b8915fb9001265c54413aa0f0efbd3df06
   NordicDFU:                               # Nordic's DFU library: the pendant's bootloader speaks legacy Nordic DFU
     url: https://github.com/NordicSemiconductor/IOS-DFU-Library
     from: 4.17.0
@@ -19,29 +22,36 @@ targets:
     platform: iOS
     sources:
       - Yuyin
+      - Shared
       - path: ../../firmware/prebuilt      # the pendant firmware the app can install over Bluetooth (Firmware.swift)
         includes: ["*.zip"]
         buildPhase: resources
     dependencies:
+      - target: ClipWidget
+        embed: true
       - package: NordicDFU
+      - package: swift-opus
+        product: Copus
     info:
       path: Yuyin/Info.plist
       properties:
         CFBundleDisplayName: 余音
         CFBundleShortVersionString: "0.18.0"
-        CFBundleVersion: "45"
+        CFBundleVersion: "67"
+        RecordingGroup: $(AppIdentifierPrefix)$(YUYIN_BUNDLE_ID).recordingState
         UILaunchScreen: {}
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [yuyin]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [bluetooth-central, location]
+        UIBackgroundModes: [bluetooth-central, location, audio]
+        NSMicrophoneUsageDescription: 使用你选择的蓝牙耳机记录本人讲话，在手机缓存并同步到已配对的电脑。
         NSLocationWhenInUseUsageDescription: 记下你走过的路线，和说的话对上，只传给你家里的电脑。
         NSLocationAlwaysAndWhenInUseUsageDescription: 锁屏时也接着记路线，只传给你家里的电脑。
         NSHealthShareUsageDescription: 读取心率、睡眠、锻炼、环境噪音、手腕温度、日照和血氧，和当时说的话对上，只传给你家里的电脑。
         NSMotionUsageDescription: 记下你是在走路、驾乘（开车或坐车）还是骑车，用来把一天分成场景，只传给你家里的电脑。
         NSCalendarsFullAccessUsageDescription: 读日历上的日程（连标题），会议、约会直接成一段，只传给你家里的电脑。
-        NSBluetoothAlwaysUsageDescription: 用来连接吊坠，接收它发来的声音。
+        NSBluetoothAlwaysUsageDescription: 用于读取所选蓝牙耳机的电量，或连接余音吊坠接收声音。
         NSLocalNetworkUsageDescription: 用来把声音传给家里的电脑。
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true }
         YuyinURL: $(YUYIN_URL)
@@ -57,3 +67,26 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         CODE_SIGN_ENTITLEMENTS: $(YUYIN_ENTITLEMENTS)   # Yuyin.entitlements (HealthKit) or Yuyin-NoHealth.entitlements, set by configure.sh
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+  ClipWidget:
+    type: app-extension
+    platform: iOS
+    sources: [ClipWidget, Shared]
+    info:
+      path: ClipWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 余音
+        CFBundleShortVersionString: "0.18.0"
+        CFBundleVersion: "67"
+        RecordingGroup: $(AppIdentifierPrefix)$(YUYIN_BUNDLE_ID).recordingState
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        DEVELOPMENT_TEAM: $(YUYIN_TEAM)
+        PRODUCT_BUNDLE_IDENTIFIER: $(YUYIN_BUNDLE_ID).ClipWidget
+        CODE_SIGN_ENTITLEMENTS: ClipWidget/Widget.entitlements
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES

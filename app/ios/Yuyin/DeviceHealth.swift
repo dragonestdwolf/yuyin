@@ -35,7 +35,7 @@ final class Watchdog: ObservableObject {
         var out: [DeviceProblem] = []
         // 从上次连着的时候算起（0.11：以前从打开 App 算，刚打开总是「全部正常」）；夜里不算，所以最早从今天 7 点算
         let seven = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: Date()) ?? Date()
-        if pendant.link == .connected || Watchdog.night { offSince = nil } else if offSince == nil { offSince = min(Date(), max(pendant.lastSeen ?? Date(), seven)) }
+        if !UserDefaults.standard.bool(forKey: "usePendant") || pendant.link == .connected || Watchdog.night { offSince = nil } else if offSince == nil { offSince = min(Date(), max(pendant.lastSeen ?? Date(), seven)) }
         if let s = offSince, !Watchdog.night, pendant.link != .unsupported {
             let m = Int(Date().timeIntervalSince(s) / 60)
             if m >= 5 {

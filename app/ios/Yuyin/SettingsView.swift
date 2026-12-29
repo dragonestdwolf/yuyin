@@ -123,18 +123,17 @@ struct SourcesView: View {
 
     var body: some View {
         List {
-            Section {} footer: { Text("打开的会记下来，传回你家里的电脑，用来切场景、算压力、写总结。标「新」的是这一版加的。").font(.system(size: 14)) }
-            ForEach(["吊坠 DevKit 1", "手机", "Apple Watch"], id: \.self) { g in
+            Section {} footer: { Text("用于自动切分场景，数据仅同步至 Mac。").font(.footnote) }
+            ForEach(["手机"], id: \.self) { g in
                 Section(Self.groupName(g)) {
                     ForEach(Self.items.filter { $0.group == g }, id: \.key) { x in
                         row(x)
                         if x.key == "loc" && !ContextCollector.off("loc") {
-                            Toggle(isOn: Binding(get: { trackSaver }, set: { trackSaver = $0; context.refreshLocation() })) { TwoLine(title: "停下时省电", sub: "原地停 3 分钟后少用 GPS，重新出发的头几十米会粗一些") }.padding(.leading, 44)
+                            Toggle(isOn: Binding(get: { trackSaver }, set: { trackSaver = $0; context.refreshLocation() })) { TwoLine(title: "静止省电", sub: "停留 3 分钟后降低定位频率") }.padding(.leading, 44)
                         }
                     }
                 }
             }
-            Section {} footer: { Text("Apple Watch 的数据来自苹果健康，第一次会让你授权一次；在 iPhone 的「健康 → 共享 → App → 余音」可以逐项改。日历连标题一起传。") }
         }
         .id(tick)
         .navigationTitle("数据来源").navigationBarTitleDisplayMode(.inline)
@@ -235,18 +234,16 @@ struct PushView: View {
                 }
             }
             Section {
-                Toggle(isOn: $card) { TwoLine(title: "要紧的总结卡片", sub: "今天之内要做的事、现在压力很高") }
-                Toggle(isOn: $dev) { TwoLine(title: "设备的红色问题", sub: "吊坠没连上、声音传不回家") }
-                Toggle(isOn: $practice) { TwoLine(title: "上车时提醒在练的事", sub: "开始坐车或连上 CarPlay 时推一句，3 小时最多一次") }
-                Toggle(isOn: $watchNight) { TwoLine(title: "睡前提醒戴手表", sub: "22 点后手表没心率时提醒一次") }
-            } header: { Text("推什么") } footer: { Text("只推要紧的，其余进 App 里的总结和设备页。") }
+                Toggle(isOn: $card) { TwoLine(title: "重要卡片", sub: "待办提醒与高压力波动") }
+                Toggle(isOn: $dev) { TwoLine(title: "连接异常", sub: "耳机断开或同步失败") }
+            } header: { Text("推送内容") }
             Section {
-                Toggle(isOn: $quiet) { TwoLine(title: "夜里静音", sub: "23:00 – 7:00 不推，早上一起看") }
-                Toggle(isOn: $cap) { TwoLine(title: "每天最多 3 条", sub: "超过的放进总结里") }
+                Toggle(isOn: $quiet) { TwoLine(title: "夜间静音", sub: "23:00 – 7:00 免打扰") }
+                Toggle(isOn: $cap) { TwoLine(title: "每日上限 3 条", sub: "超出部分留在页内查看") }
             }
             Section {
-                Button("发一条试试") { Notifier.shared.test(); sent = String(localized: "发了。锁屏或回到桌面才看得到横幅。") }
-            } footer: { Text(sent ?? String(localized: "试的这条不算进每天 3 条，夜里也照发。")) }
+                Button("发送测试通知") { Notifier.shared.test(); sent = String(localized: "已发送。") }
+            } footer: { if let sent { Text(sent) } }
         }
         .navigationTitle("通知").navigationBarTitleDisplayMode(.inline)
         .task { denied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied }
@@ -266,10 +263,10 @@ struct KeepView: View {
                         HStack { Text(v == 0 ? "一直留着" : "\(v) 天").foregroundStyle(Color.primary); Spacer(); if (link.retainDays ?? 0) == v { Image(systemName: "checkmark").fontWeight(.semibold) } }
                     }
                 }
-            } footer: { Text("文字一直都在。原始声音留着，以后换了更准的转写可以重转一遍，教声音也要用它。") }
+            } footer: { Text("仅清理过期录音，文字永久保留。") }
         }
-        .navigationTitle("原始声音留多久").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("家里超过 \(ask ?? 0) 天的原始声音会被删掉，文字还在。删了就不能重转、重听。", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible) {
+        .navigationTitle("原始录音保留").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("将删除超过 \(ask ?? 0) 天的原始录音（文字保留）。", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible) {
             Button("只留 \(ask ?? 0) 天", role: .destructive) { if let v = ask { set(v) } }
             Button("取消", role: .cancel) {}
         }
@@ -297,13 +294,13 @@ struct LanguageView: View {
                         HStack { Text(verbatim: AppLanguage.name(c)).foregroundStyle(Color.primary); Spacer(); if choice == c { Image(systemName: "checkmark").fontWeight(.semibold) } }
                     }
                 }
-            } footer: { Text("换了之后要重新打开余音才生效。日期和星期跟着界面语言走；家里的电脑写的内容（转写、总结）不变。") }
+            } footer: { Text("切换后重启 App 生效。") }
         }
         .navigationTitle("语言").navigationBarTitleDisplayMode(.inline)
-        .alert("重新打开余音后生效", isPresented: $ask) {
-            Button("现在关掉") { AppLanguage.closeToApply() }
+        .alert("重启生效", isPresented: $ask) {
+            Button("立即关闭") { AppLanguage.closeToApply() }
             Button("稍后", role: .cancel) {}
-        } message: { Text("现在关掉余音，再点开一次。关着的时候不录。") }
+        } message: { Text("关闭后重新打开余音即可生效。") }
     }
 }
 
@@ -415,7 +412,7 @@ struct ServiceView: View {
 
     var body: some View {
         List {
-            Section { hero }
+            Section { LabeledContent("连接状态", value: link.summary.0) }
             Section("怎么连") {
                 choice("auto", "自动", "在家走 Wi-Fi，出门走公网，不用手动切")
                 choice("lan", "只在家里 Wi-Fi 传", "出门先存手机，回家再传")
@@ -524,12 +521,12 @@ struct EngineView: View {
     var body: some View {
         List {
             Section {
-                pick("accurate", "更准", "Qwen3-ASR：中英混说更准，带标点。10 秒的话约 1 秒转完")
-                pick("fast", "快", "SenseVoice：几乎立刻出字，错字多一些，没有标点")
-            } footer: { Text(note ?? String(localized: "引擎跑在家里的电脑上，这里只是告诉它用哪一个。只管之后新录的。")) }
+                pick("accurate", "更准（推荐）", "Qwen3-ASR · 中英混合准确率高，带标点")
+                pick("fast", "极速", "SenseVoice · 出字最快，无标点")
+            } footer: { Text(note ?? String(localized: "运行在 Mac 本地，仅对后续录音生效。")) }
             Section {
-                Button("用现在的引擎重新转一遍") { retranscribe() }.disabled(redoing)
-            } header: { Text("以前的记录") } footer: { Text(redo ?? String(localized: "原始声音还留着的日子都能重转。")) }
+                Button("重新转写历史录音") { retranscribe() }.disabled(redoing)
+            } footer: { if let redo { Text(redo) } }
         }
         .navigationTitle("转录引擎").navigationBarTitleDisplayMode(.inline)
         .task { await link.refreshConfig() }
@@ -591,25 +588,25 @@ struct VoiceView: View {
                 if enrolled == true {
                     let all = today.values.reduce(0, +)
                     let mine = today["me"] ?? 0, secs = Int(seconds)
-                    StatusHero(ok: true, title: String(localized: "认得你了"), sub: String(localized: "教过 \(samples) 次，共 \(secs) 秒。") + (all > 0 ? String(localized: "今天 \(all) 句里，\(mine) 句是你说的。") : ""))
+                    StatusHero(ok: true, title: String(localized: "已录入声纹"), sub: String(localized: "\(samples) 条样本 · \(secs) 秒") + (all > 0 ? String(localized: " · 今日识别 \(mine)/\(all) 句") : ""))
                 } else if enrolled == false {
-                    StatusHero(ok: nil, title: String(localized: "还不认识你的声音"), sub: String(localized: "教一次，时间轴里就能分出哪句是你说的、哪句是别人说的。"))
+                    StatusHero(ok: nil, title: String(localized: "未录入声纹"), sub: String(localized: "录入后自动区分「我」和「别人」。"))
                 } else {
-                    StatusHero(ok: false, title: err == nil ? String(localized: "在问家里的电脑…") : String(localized: "现在问不到"), sub: err ?? "")
+                    StatusHero(ok: false, title: err == nil ? String(localized: "连接 Mac 中…") : String(localized: "未连接 Mac"), sub: err ?? "")
                 }
             }
             Section {
-                Button { sheet = .teach } label: { HStack { TwoLine(title: "现在教", sub: "戴着吊坠念一段话，约 20 秒"); Spacer(); Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary) } }
-                Button { sheet = .pick } label: { HStack { TwoLine(title: "从最近的话里挑", sub: "听一听，勾出是你说的那几句"); Spacer(); Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary) } }
-            } header: { Text(enrolled == true ? "再教几句（更准）" : "教它认识你") } footer: { Text("用吊坠的麦克风教，认得最准。多教几次、在不同地方教，会更稳。") }
+                Button { sheet = .teach } label: { HStack { TwoLine(title: "现场朗读录入", sub: "戴耳机朗读 20 秒"); Spacer(); Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary) } }
+                Button { sheet = .pick } label: { HStack { TwoLine(title: "从历史录音挑选", sub: "勾选你说过的句子（至少 10 秒）"); Spacer(); Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary) } }
+            } header: { Text(enrolled == true ? "补充样本" : "录入方式") }
             if enrolled == true {
                 Section {
-                    Button("试一下：说一句话，看认不认得") { sheet = .test }
-                    Toggle("时间轴只看我说的", isOn: $onlyMe)
-                } footer: { Text("一句话里换了人说，会自动拆成两句。") }
-                Section { Button("忘掉我的声音", role: .destructive) { askForget = true } }
+                    Button("测试声纹识别") { sheet = .test }
+                    Toggle("时间流仅显示我说的话", isOn: $onlyMe)
+                }
+                Section { Button("清除声纹", role: .destructive) { askForget = true } }
             }
-            Section {} footer: { Text("只保存你自己的声音特征，存在家里的电脑上。别人的声音特征不保存，所以它只分「我」和「别人」，不会去认别人是谁。") }
+            Section {} footer: { Text("声纹特征仅保存在本地 Mac。") }
         }
         .navigationTitle("我的声音").navigationBarTitleDisplayMode(.inline)
         .task(id: link.active?.id) { await load() }               // 换了地址（或刚连上）就重新问一次
@@ -637,23 +634,31 @@ struct VoiceView: View {
     }
 }
 
-/// 现在教（20 秒）/ 试一下（5 秒）：记下开始和结束的时刻，让吊坠的声音先传回家，再告诉家里「这一段是我」。
+/// 现场录入（20 秒）/ 测试（5 秒）：支持 FreeClip 2 耳机与吊坠双音源。
 struct ListenSheet: View {
     let test: Bool
     @EnvironmentObject var store: ChunkStore
     @EnvironmentObject var pendant: Pendant
+    @EnvironmentObject var ear: Headset
+    @AppStorage("usePendant") private var usesPendant = false
     @Environment(\.dismiss) private var dismiss
     @State private var n = 0
-    @State private var stage = 0                 // 0 还没开始 · 1 在听 · 2 在传、在认 · 3 完了
+    @State private var stage = 0                 // 0 未开始 · 1 录音中 · 2 同步识别中 · 3 完成
     @State private var result = ""
     @State private var good = false
     @State private var job: Task<Void, Never>?
 
+    private var activeStore: ChunkStore { usesPendant ? store : ear.store }
+    private var activeDeviceID: String { usesPendant ? Config.deviceID : Config.deviceID + "-hfp" }
     private var total: Int { test ? 5 : 20 }
     private var blocker: String? {
-        if pendant.link != .connected { return String(localized: "吊坠没连上，连上再来。") }
-        if pendant.paused { return String(localized: "吊坠暂停着，先回第一栏继续聆听。") }
-        if uploadBase.value == nil { let r = holdReason.value ?? String(localized: "现在连不上家里"); return String(localized: "\(r)。") }
+        if usesPendant {
+            if pendant.link != .connected { return String(localized: "请先连接吊坠。") }
+            if pendant.paused { return String(localized: "请先在录音页继续录音。") }
+        } else {
+            if !ear.recording { return String(localized: "请先回「录音」页点击耳机盒开始录音。") }
+        }
+        if uploadBase.value == nil { return String(localized: "未连接到 Mac，请确认数据线或网络。") }
         return nil
     }
 
@@ -663,13 +668,13 @@ struct ListenSheet: View {
                 VStack(spacing: 18) {
                     if !test {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("戴好吊坠，用平时说话的声音念").font(.footnote).foregroundStyle(.secondary)
-                            Text("今天天气不错，我打算下午出门走一走。路上先去买杯咖啡，再顺便看看有没有新到的书。晚上回来把这周的事情理一理，早点休息。念完可以接着随便说几句，说到圈走完为止。")
+                            Text("戴好耳机，自然朗读以下文字").font(.footnote).foregroundStyle(.secondary)
+                            Text("今天天气不错，我打算下午出门走一走。路上先去买杯咖啡，再顺便看看有没有新到的书。晚上回来把这周的事情理一理，早点休息。")
                                 .font(.system(size: 18)).lineSpacing(6).padding(16).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(Color.card, in: RoundedRectangle(cornerRadius: 14))
                         }
                     } else {
-                        Text("戴着吊坠随便说一句话，说满 5 秒。").font(.subheadline).foregroundStyle(.secondary).padding(.top, 8)
+                        Text("戴好耳机，自然说 5 秒钟话。").font(.subheadline).foregroundStyle(.secondary).padding(.top, 8)
                     }
                     ZStack {
                         Circle().stroke(Color.soft, lineWidth: 9)
@@ -679,20 +684,20 @@ struct ListenSheet: View {
                     }.frame(width: 132, height: 132).padding(.top, 4)
                     Group {
                         switch stage {
-                        case 0: Text(blocker ?? String(localized: "点「开始」后就说。")).foregroundStyle(blocker == nil ? Color.secondary : Color.orange)
-                        case 1: Text("正在听吊坠…").foregroundStyle(.secondary)
-                        case 2: HStack(spacing: 8) { ProgressView(); Text("正在把这段声音传回家…").foregroundStyle(.secondary) }
+                        case 0: Text(blocker ?? String(localized: "点击「开始」后朗读")).foregroundStyle(blocker == nil ? Color.secondary : Color.orange)
+                        case 1: Text("正在采集声音…").foregroundStyle(.secondary)
+                        case 2: HStack(spacing: 8) { ProgressView(); Text("正在同步到 Mac…").foregroundStyle(.secondary) }
                         default: Label(result, systemImage: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(good ? Color.green : .orange)
                         }
                     }.font(.subheadline).multilineTextAlignment(.center)
                     if stage == 0 || stage == 3 {
-                        Button(stage == 0 ? "开始" : "再来一次") { job = Task { await run() } }
+                        Button(stage == 0 ? "开始" : "重试") { job = Task { await run() } }
                             .buttonStyle(.borderedProminent).controlSize(.large).disabled(blocker != nil)
                     }
                 }.padding(16)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle(test ? "试一下" : "教它认识你").navigationBarTitleDisplayMode(.inline)
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle(test ? "测试声纹" : "录入声纹").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(stage == 3 && good ? "完成" : "取消") { dismiss() } } }
             .onDisappear { job?.cancel() }
         }
@@ -702,34 +707,35 @@ struct ListenSheet: View {
 
     private func run() async {
         n = 0
-        guard let t0 = await store.position() else { finish(String(localized: "吊坠现在没在传声音。"), false); return }
+        let targetStore = activeStore
+        guard let t0 = await targetStore.position() else { finish(String(localized: "未收到音频，请确认正在录音。"), false); return }
         stage = 1
         for i in 1...total {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             if Task.isCancelled { return }
             n = i
         }
-        guard let t1 = await store.position(), t1 - t0 > (total - 2) * 1000 else { finish(String(localized: "中间吊坠断过，声音不全，再来一次。"), false); return }
+        guard let t1 = await targetStore.position(), t1 - t0 > (total - 2) * 1000 else { finish(String(localized: "录音中断，请重试。"), false); return }
         stage = 2
-        store.flushNow()
+        targetStore.flushNow()
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         var waited = 0.0
-        while (store.pendingMs > 0 || store.uploading) && waited < 45 && !Task.isCancelled {
+        while (targetStore.pendingMs > 0 || targetStore.uploading) && waited < 45 && !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 500_000_000)
             waited += 0.5
         }
         if Task.isCancelled { return }
-        if store.pendingMs > 0 { let why = store.lastError ?? String(localized: "网络慢"); finish(String(localized: "这段声音还没传回家（\(why)），等传完再来。"), false); return }
-        let body: [String: Any] = ["start_ms": t0, "end_ms": t1, "device": Config.deviceID]
+        if targetStore.pendingMs > 0 { let why = targetStore.lastError ?? String(localized: "同步超时"); finish(String(localized: "同步未完成（\(why)），请稍后重试。"), false); return }
+        let body: [String: Any] = ["start_ms": t0, "end_ms": t1, "device": activeDeviceID]
         do {
             if test {
                 let o = try await Server.call("/v1/voice/test", method: "POST", json: body, timeout: 25)
-                let score = (o["score"] as? Double).map { v in let x = String(format: "%.2f", v); return String(localized: "（像 \(x)，过线是 0.38）") } ?? ""
-                if o["me"] as? Bool == true { finish(String(localized: "是你\(score)"), true) } else { finish(String(localized: "没认出是你\(score)。多教几句会更准。"), false) }
+                let score = (o["score"] as? Double).map { v in String(format: "（匹配度 %.2f）", v) } ?? ""
+                if o["me"] as? Bool == true { finish(String(localized: "识别为本人\(score)"), true) } else { finish(String(localized: "未匹配\(score)，建议补充样本。"), false) }
             } else {
                 let o = try await Server.call("/v1/voice/enroll", method: "POST", json: body, timeout: 40)
                 let added = Int(o["added_s"] as? Double ?? 0), times = o["samples"] as? Int ?? 1
-                finish(String(localized: "记住了：这次听到 \(added) 秒人声，一共教了 \(times) 次。以前的句子正在重新认一遍。"), true)
+                finish(String(localized: "已录入（有效 \(added) 秒，共 \(times) 份样本），历史记录正在自动重标。"), true)
             }
         } catch { finish("\(error.localizedDescription)", false) }
     }

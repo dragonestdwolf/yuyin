@@ -20,8 +20,11 @@ final class ChunkStore: ObservableObject {
     private var secPackets = 0, secBytes = 0, lostTotal = 0, busy = false
     private var timer: DispatchSourceTimer?, ticks = 0
 
-    init() {
-        dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("chunks")
+    private let device: String
+    @Published var writeError: String?
+    init(headset: Bool = false) {
+        device = Config.deviceID + (headset ? "-hfp" : "")
+        dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(headset ? "headset-chunks" : "chunks")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if Config.demo { levels = (0..<16).map { 0.25 + 0.5 * abs(sin(Double($0) * 1.3)) }; packetsPerSec = 100; return }
         let t = DispatchSource.makeTimerSource(queue: q)
@@ -36,6 +39,23 @@ final class ChunkStore: ObservableObject {
 
     /// 蓝牙通知原样丢进来：前 3 个字节是 包号低位、包号高位、这一帧的第几片。
     func ingest(_ d: Data) { q.async { self._ingest([UInt8](d)) } }
+
+    /// 耳机输入已经编码，无需伪造吊坠 BLE 头。
+    func appendOpus(_ packets: [Data], started: Int) {
+        q.async {
+            if !self.streamOpen {
+                self.streamOpen = true
+                self.streamStart = started
+                self.closedFrames = 0
+            }
+            for packet in packets {
+                self.frames.append(packet)
+                self.secPackets += 1
+                self.secBytes += packet.count
+                if self.frames.count >= Self.chunkFrames { self.closeChunk(final: false) }
+            }
+        }
+    }
 
     private func _ingest(_ b: [UInt8]) {
         guard b.count > 3 else { return }
@@ -64,7 +84,7 @@ final class ChunkStore: ObservableObject {
         q.async {
             self.flushCur()
             if !self.frames.isEmpty { self.closeChunk(final: true) }
-            self.streamOpen = false; self.lastID = nil
+            if self.frames.isEmpty { self.streamOpen = false }; self.lastID = nil
         }
     }
 
@@ -86,11 +106,15 @@ final class ChunkStore: ObservableObject {
         for f in frames[0..<n] {
             body.append(UInt8(f.count & 0xFF)); body.append(UInt8(f.count >> 8)); body.append(f)
         }
-        frames.removeFirst(n)
         let start = streamStart + closedFrames * 10
-        closedFrames += n
         log("存了一段 \(n) 帧 \(body.count) 字节\(final ? "（流结束）" : "")")
-        try? body.write(to: dir.appendingPathComponent("\(start)-\(n)\(final ? "-f" : "").opk"), options: .atomic)
+        do { try body.write(to: dir.appendingPathComponent("\(start)-\(n)\(final ? "-f" : "").opk"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        catch {
+            DispatchQueue.main.async { self.writeError = error.localizedDescription }
+            return
+        }
+        frames.removeFirst(n)
+        closedFrames += n
         uploadNext()
     }
 
@@ -125,7 +149,7 @@ final class ChunkStore: ObservableObject {
         }
         let parts = f.deletingPathExtension().lastPathComponent.split(separator: "-")
         var c = URLComponents(url: base.appendingPathComponent("v1/chunks"), resolvingAgainstBaseURL: false)!
-        c.queryItems = [.init(name: "device", value: Config.deviceID), .init(name: "start_ms", value: String(parts[0])),
+        c.queryItems = [.init(name: "device", value: device), .init(name: "start_ms", value: String(parts[0])),
                         .init(name: "final", value: parts.last == "f" ? "1" : "0")]
         var r = URLRequest(url: c.url!)
         r.httpMethod = "POST"; r.timeoutInterval = 20

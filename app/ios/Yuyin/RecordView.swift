@@ -21,8 +21,7 @@ struct RecordView: View {
         let _ = Config.arg("-perf") != nil ? Self._printChanges() : ()
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    header
+                VStack(alignment: .leading, spacing: 14) {
                     PendingBanner()
                     if let at = app.dayStale, day != nil { StaleBanner(at: at) { Task { await app.refresh() } } }
                     if let d = day, !scenes.isEmpty {
@@ -31,11 +30,26 @@ struct RecordView: View {
                     } else {
                         EmptyDay(loading: day == nil && app.dayError == nil, error: day == nil ? app.dayError : nil, isToday: isToday) { Task { await app.refresh() } }
                     }
-                }.padding(.horizontal, 18).padding(.bottom, 40)
+                }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 40)
             }
-            .background(V5Background())
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { picking = true } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "calendar")
+                            Text(pill).font(.subheadline.weight(.medium))
+                        }
+                    }
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { xray.toggle() } } label: {
+                        Image(systemName: xray ? "eye.fill" : "eye")
+                            .foregroundStyle(xray ? V5.xray : .secondary)
+                    }.accessibilityLabel("透视")
+                }
+            }
             .navigationDestination(for: Int.self) { a in EpisodeView(date: app.dateKey, a: a) }
-            .toolbar(.hidden, for: .navigationBar)
         }
         .task(id: app.dateKey) {
             while !Task.isCancelled { await app.refresh(); try? await Task.sleep(nanoseconds: isToday || day == nil ? 3_000_000_000 : 20_000_000_000) }
@@ -60,32 +74,11 @@ struct RecordView: View {
     }
 
     private var title: String {
-        if isToday { return String(localized: "今天") }
+        if isToday { return String(localized: "今日") }
         if Calendar.current.isDateInYesterday(app.date) { return String(localized: "昨天") }
-        return L10n.date(app.date, zh: "EEEE", en: "EEEE")
+        return L10n.date(app.date, zh: "M月d日", en: "MMMd")
     }
     private var pill: String { L10n.date(app.date, zh: "M月d日", en: "MMMd") }
-
-    /// 顶栏只有三样：今天 · 日历胶囊 · ◎ X-Ray（长按「今天」1 秒切演示数据，录屏用）
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(title).font(.system(size: 30, weight: .bold)).foregroundStyle(V5.ink)
-                .onLongPressGesture(minimumDuration: 1.2) { app.demoDay.toggle(); app.day = nil; Task { await app.refresh() } }
-            Button { picking = true } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "calendar").font(.system(size: 12, weight: .semibold))
-                    Text(pill).font(.system(size: 13, weight: .semibold))
-                    Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).opacity(0.5)
-                }.foregroundStyle(V5.ink).padding(.horizontal, 11).padding(.vertical, 6).porcelain(14)
-            }.buttonStyle(.plain)
-            Spacer()
-            Button { withAnimation(.easeInOut(duration: 0.2)) { xray.toggle() } } label: {
-                Text(xray ? "◉ 透视" : "◎ X-Ray").font(.system(size: 12.5, weight: .bold)).foregroundStyle(xray ? .white : V5.xray)
-                    .padding(.horizontal, 11).padding(.vertical, 6)
-                    .background(xray ? AnyShapeStyle(V5.xray) : AnyShapeStyle(V5.xraySoft), in: Capsule())
-            }.buttonStyle(.plain)
-        }.padding(.top, 8)
-    }
 
     func pick(_ d: Date) {
         guard !Calendar.current.isDate(d, inSameDayAs: app.date) else { return }
@@ -318,9 +311,12 @@ struct Scrubber: View {
     var moving: [(Double, Double)] = []
     @Binding var m: Double
     var onDrag: () -> Void
+    private func heartY(_ bpm: Double) -> Double {
+        58 - (min(115, max(45, bpm)) - 45) / 70 * 36
+    }
     var body: some View {
         GeometryReader { g in
-            let w = g.size.width
+            let w = Double(g.size.width)
             let base = Double(day.base_hr ?? 60)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 4).fill(Color.line.opacity(0.3)).frame(height: 16)
@@ -333,12 +329,12 @@ struct Scrubber: View {
                     Capsule().fill(Color.primary.opacity(0.7)).frame(width: max(3, (x.1 - x.0) / 1440 * w), height: 3).offset(x: x.0 / 1440 * w, y: 19)
                 }
                 Path { p in
-                    let pts = (day.hr ?? []).map { (Double($0.t - t0) / 60000 / 1440 * w, 58 - (min(115, max(45, $0.bpm)) - 45) / 70 * 36) }
+                    let pts: [(Double, Double)] = (day.hr ?? []).map { (Double($0.t - t0) / 60000 / 1440 * w, heartY($0.bpm)) }
                     if let f = pts.first { p.move(to: CGPoint(x: f.0, y: f.1)); pts.dropFirst().forEach { p.addLine(to: CGPoint(x: $0.0, y: $0.1)) } }
                 }.stroke(Color.red.opacity(0.8), lineWidth: 1.2)
                 ForEach(Array((day.hr ?? []).filter { $0.bpm - base >= 15 }.enumerated()), id: \.offset) { _, h in
                     Circle().fill(Color.red).frame(width: 3.5, height: 3.5)
-                        .offset(x: Double(h.t - t0) / 60000 / 1440 * w - 1.75, y: 58 - (min(115, max(45, h.bpm)) - 45) / 70 * 36 - 1.75)
+                        .offset(x: Double(h.t - t0) / 60000 / 1440 * w - 1.75, y: heartY(h.bpm) - 1.75)
                 }
                 Rectangle().fill(Color.primary).frame(width: 2, height: 64).offset(x: m / 1440 * w - 1, y: -2)
                 Circle().fill(Color.primary).frame(width: 12, height: 12).overlay(Circle().stroke(Color.card, lineWidth: 2)).offset(x: m / 1440 * w - 6, y: -8)
@@ -946,9 +942,11 @@ struct FlowChips: View {
 /// 手机里还有没传回家的声音：单独一个小视图看着 ChunkStore（它每秒都在变，别让整页跟着重画）
 struct PendingBanner: View {
     @EnvironmentObject var store: ChunkStore
+    @EnvironmentObject var ear: Headset
     var body: some View {
-        if store.pendingMs >= 60_000 {
-            Label("还有 \(dur(store.pendingMs)) 在手机里，传回家才会转成文字", systemImage: "clock")
+        let pending = store.pendingMs + ear.store.pendingMs
+        if pending >= 60_000 {
+            Label("还有 \(dur(pending)) 在手机里，传回家才会转成文字", systemImage: "clock")
                 .font(.footnote).padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
         }
@@ -978,22 +976,22 @@ struct EmptyDay: View {
     var retry: () -> Void
     @EnvironmentObject var pendant: Pendant
     @EnvironmentObject var app: AppModel
+    @EnvironmentObject var ear: Headset
 
     var body: some View {
         VStack(spacing: 10) {
             if loading {
                 ProgressView().padding(.top, 60)
             } else if let error {
-                big("wifi.exclamationmark", String(localized: "连不上家里的电脑"), (error.contains("连不上") || error == String(localized: "现在连不上家里") ? "" : error + (L10n.zh ? "。" : ". ")) + String(localized: "吊坠录的声音先存在手机里，连上后自动补上。"))
+                big("wifi.exclamationmark", String(localized: "连不上 Mac"), (error.contains("连不上") || error == String(localized: "现在连不上家里") ? "" : error + (L10n.zh ? "。" : ". ")) + String(localized: "耳机录的声音先存在手机里，连上后自动补上。"))
                 Button("重试", action: retry).buttonStyle(.bordered).padding(.top, 4)
-            } else if isToday && pendant.link != .connected {
-                big("antenna.radiowaves.left.and.right.slash", Watchdog.night ? String(localized: "夜里吊坠没戴") : String(localized: "吊坠没连着，今天还没录到"),
-                    Watchdog.night ? String(localized: "白天戴上就会开始记。") : (pendant.lastSeen.map { String(localized: "上次连着是\(HomeView.ago($0).trimmingCharacters(in: .whitespaces))。") } ?? "") + String(localized: "连上后说的话会出现在这里。"))
-                if !Watchdog.night { Button("去连接") { pendant.connect(); app.tab = 0 }.buttonStyle(.borderedProminent).padding(.top, 4) }
+            } else if isToday && !ear.recording {
+                big("headphones", String(localized: "今天还没有记录"), String(localized: "戴上耳机开始录音，同步后会自动整理成摘要。"))
+                Button("去录音") { app.tab = 0 }.buttonStyle(.borderedProminent).padding(.top, 4)
             } else if isToday {
-                big("ear", String(localized: "在听，今天还没有记录"), String(localized: "说几句话，几分钟后就会出现在这里。"))
+                big("waveform", String(localized: "正在录音，等待同步"), String(localized: "说几句话，同步到 Mac 后会自动出现在这里。"))
             } else {
-                big("moon.zzz", String(localized: "这一天没有记录"), String(localized: "吊坠那天没戴，或者没连上手机。"))
+                big("moon.zzz", String(localized: "这一天没有记录"), String(localized: "耳机那天没有录音，或者尚未同步。"))
             }
         }.frame(maxWidth: .infinity).padding(.top, 40).padding(.horizontal, 20)
     }

@@ -5,13 +5,26 @@ server/.env
 app/ios/Config.xcconfig
 app/ios/*.xcodeproj/
 app/ios/Yuyin/Info.plist
+app/ios/ClipWidget/Info.plist
+*.plist
+*.xcconfig
+usb-key
+token
+.token
 DerivedData/
 build/
-# runtime data and downloaded models
+# runtime data, caches, personal recordings and downloaded models
+runtime/
+validation/
+samples/
 data/
 models/
 *.db
+*.db-shm
+*.db-wal
 *.opk
+*.wav.bak
+*.log
 __pycache__/
 .venv/
 .DS_Store

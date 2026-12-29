@@ -123,7 +123,7 @@ struct TodayStream: View {
         guard let l = day.lanes else { return String(localized: "[X-RAY] 这天还没有覆盖数据") }
         let span = Double(max(1, l.end - l.wake))
         func pct(_ runs: [[Int]]) -> Int { Int((Double(runs.reduce(0) { $0 + max(0, min($1[1], l.end) - max($1[0], l.wake)) }) / span * 100).rounded()) }
-        return String(localized: "[X-RAY] 醒着以来覆盖：吊坠 \(pct(l.pend))% · 手表 \(pct(l.watch))% · 手机 \(pct(l.phone))%") + (day.base_hr.map { String(localized: " · 静坐基线 \($0)") } ?? "")
+        return String(localized: "[透视] 醒着以来覆盖：耳机 \(pct(l.pend))% · 手机 \(pct(l.phone))%") + (day.base_hr.map { String(localized: " · 静坐基线 \($0)") } ?? "")
     }
 
     private func lensBar(_ all: [StreamItem]) -> some View {
@@ -166,7 +166,7 @@ struct TodayStream: View {
                 Text(clock(s.a)).font(.system(size: 12).monospacedDigit()).foregroundStyle(V5.faint)
                 Text(s.minorText).font(.system(size: 13)).foregroundStyle(V5.sub).lineLimit(1)
                 Spacer()
-                if xray, let c = s.cov { Text("吊坠 \(Int(c.audio * 100))%").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(V5.xray) }
+                if xray, let c = s.cov { Text("耳机 \(Int(c.audio * 100))%").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(V5.xray) }
             }.padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
             .background(V5.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
         }.buttonStyle(.plain)
@@ -219,7 +219,7 @@ struct TodayStream: View {
         let c = s.cov
         let trust = ["full": String(localized: "依据齐全"), "nopend": String(localized: "没录音 · 推测"), "nowatch": String(localized: "没心率"), "none": String(localized: "没数据")][s.trust] ?? s.trust
         // 拆成几步：写在一个表达式里，CI 上的编译器会类型检查超时
-        let cover: String = c.map { String(localized: "吊坠 \(Int($0.audio * 100))% · 手表 \(Int($0.hr * 100))% · 手机 \(Int($0.phone * 100))%") } ?? "—"
+        let cover: String = c.map { String(localized: "耳机 \(Int($0.audio * 100))% · 手机 \(Int($0.phone * 100))%") } ?? "—"
         let sure: String = s.judge?.sure.map { String(localized: " · 把握 \($0)") } ?? ""
         let stress: String = s.stress.map { String(localized: " · 压力 \($0)") } ?? ""
         let basis: String = String(localized: "[依据] \(trust)") + sure + String(localized: " · \(s.clear) 句听得清") + stress
@@ -240,7 +240,7 @@ struct TodayStream: View {
                     Spacer()
                     V5Chip(text: String(localized: "没有记录"))
                 }
-                Text(why.map { w in String(localized: "吊坠\(L10n.zh && w.hasPrefix("吊坠") ? String(w.dropFirst(2)) : w)，这段不猜") } ?? String(localized: "吊坠、手表、手机这段都没有数据，不猜")).font(.system(size: 13.5)).foregroundStyle(V5.sub)
+                Text(why.map { w in String(localized: "耳机\(L10n.zh && w.hasPrefix("吊坠") ? String(w.dropFirst(2)) : w)，这段不猜") } ?? String(localized: "耳机和手机这段都没有数据，不猜")).font(.system(size: 13.5)).foregroundStyle(V5.sub)
                 HStack { Spacer(); Text("补一句 ›").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(V5.accent) }
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -288,7 +288,7 @@ struct SceneLinesV5: View {
                 HStack(alignment: .top, spacing: 8) {
                     Text(clock(l.t)).font(.system(size: 11).monospacedDigit()).foregroundStyle(V5.faint).frame(width: 38, alignment: .leading).padding(.top, 2)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(l.who == "me" ? "我" : "别人").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(l.who == "me" ? V5.accent : V5.faint)
+                        Text(l.who == "me" ? "我" : l.who == "other" ? "别人" : "未识别").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(l.who == "me" ? V5.accent : V5.faint)
                         Text(l.text).font(.system(size: 14)).foregroundStyle(l.low == true ? V5.sub : V5.ink).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)

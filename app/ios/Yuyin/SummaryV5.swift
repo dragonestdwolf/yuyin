@@ -209,6 +209,7 @@ struct SummaryV5View: View {
 final class ClipPlayer: ObservableObject {
     @Published var playing: Int?
     private var p: AVAudioPlayer?
+    func stopPlayback() { p?.stop(); playing = nil }
     func toggle(id: Int, a: Int, b: Int) {
         if playing == id { p?.stop(); playing = nil; return }
         p?.stop(); playing = id
@@ -217,6 +218,7 @@ final class ClipPlayer: ObservableObject {
                   let (data, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else {
                 try? await Task.sleep(nanoseconds: 1_500_000_000); if playing == id { playing = nil }; return
             }
+            guard playing == id else { return }
             try? AVAudioSession.sharedInstance().setCategory(.playback)
             p = try? AVAudioPlayer(data: data)
             p?.play()

@@ -195,6 +195,7 @@ final class ServerLink: ObservableObject {
     var summary: (String, Int) {
         if !paired { return (String(localized: "还没配对"), 2) }
         guard let a = active else { return (String(localized: "先存手机"), 1) }
+        if a.url == USBLink.url { return ("USB 已连接", 0) }
         if expensive && !cellularOK && a.kind != "lan" { return (String(localized: "等 Wi-Fi"), 1) }
         return (a.kind == "lan" ? String(localized: "家里 Wi-Fi") : String(localized: "公网"), 0)
     }

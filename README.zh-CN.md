@@ -2,25 +2,29 @@
 
 <img src="docs/media/logo.png" width="96" alt="">
 
-# 余音 Yuyin
+# 余音 Yuyin · FreeClip 2 版
 
-**自己托管的 AI 记忆吊坠。你的声音不出家门。**
+**支持华为 FreeClip 2 蓝牙耳机直连采集的自托管 AI 个人语音记忆系统。无需额外吊坠，你的声音不出本机。**
 
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0f1012?style=flat-square"></a>
-<a href="https://github.com/leemingynng-create/yuyin/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/leemingynng-create/yuyin/ci.yml?branch=main&style=flat-square&label=CI"></a>
 <img alt="iPhone, iOS 17+" src="https://img.shields.io/badge/iPhone-iOS%2017%2B-0f1012?style=flat-square&logo=apple">
 <img alt="服务端：macOS 或 Linux" src="https://img.shields.io/badge/server-macOS%20%7C%20Linux-0f1012?style=flat-square">
-<a href="https://github.com/BasedHardware/omi"><img alt="硬件：Omi DevKit 1" src="https://img.shields.io/badge/hardware-Omi%20DevKit%201-0f1012?style=flat-square"></a>
+<img alt="硬件：FreeClip 2 / Omi DevKit 1" src="https://img.shields.io/badge/hardware-FreeClip%202%20%7C%20Omi%20DevKit%201-0f1012?style=flat-square">
 
-[硬件](#一硬件) · [软件](#二软件) · [研究：续航 · 隐私 · 自定义 AI](#三研究) · [常见问题](#常见问题) · [制作记录](https://mingyang.dev/personal-ai-agent-1-hardware/) · [讨论区](https://github.com/leemingynng-create/yuyin/discussions) · [English](README.md)
+[FreeClip 2 分支说明](FREECLIP.md) · [硬件](#一硬件) · [软件](#二软件) · [研究](#三研究) · [English](README.md)
 
 <br>
 
-<img src="docs/media/demo-zh.webp" width="240" alt="余音 iPhone App：设备、今日、总结、设置四栏">
-<img src="docs/media/zh-today.jpg" width="240" alt="今日：按场景讲一天，有原话、做得好的和可以更好的">
-<img src="docs/media/zh-summary.jpg" width="240" alt="总结：最多三条洞察，还有不收藏就会过期的灵感">
+<img src="docs/media/freeclip-closed.png" width="195" alt="录音待机：三维 FreeClip 2 耳机盒合盖状态">
+<img src="docs/media/freeclip-open.png" width="195" alt="录音中：点击开盖动画与耳内提示音">
+<img src="docs/media/freeclip-today.png" width="195" alt="今日：纯黑苹果原生深色叙事时间流">
+<img src="docs/media/freeclip-ideas.png" width="195" alt="灵感：自动提炼的灵感与洞察总结">
 
-<sub>App 自带的演示数据，人和事都是编的，不是真实录音。</sub>
+<br>
+
+<img src="docs/media/freeclip-widget.png" width="320" alt="iOS 桌面小组件：实时显示耳机盒开合状态、录音时长与电量">
+
+<sub>以上为 App 内置演示数据实机截图（人和事均为虚构，不含任何真实录音或个人信息）。本仓库基于 <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a> 扩展，完整保留原版后端转写、声纹与吊坠能力，新增 FreeClip 2 HFP 采集、来电自动续录、三维耳机盒、桌面小组件、华为 BLE 电量读取与有线 USB 同步，详见 <a href="FREECLIP.md">FREECLIP.md</a>。</sub>
 
 </div>
 

@@ -2,25 +2,29 @@
 
 <img src="docs/media/logo.png" width="96" alt="">
 
-# Yuyin
+# Yuyin · FreeClip 2 Edition
 
-**A self-hosted AI memory pendant. Your voice never leaves your home.**
+**Self-hosted AI voice memory for HUAWEI FreeClip 2 earbuds (and the original Omi pendant). Your voice stays local.**
 
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0f1012?style=flat-square"></a>
-<a href="https://github.com/leemingynng-create/yuyin/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/leemingynng-create/yuyin/ci.yml?branch=main&style=flat-square&label=CI"></a>
 <img alt="iPhone, iOS 17+" src="https://img.shields.io/badge/iPhone-iOS%2017%2B-0f1012?style=flat-square&logo=apple">
 <img alt="Server: macOS or Linux" src="https://img.shields.io/badge/server-macOS%20%7C%20Linux-0f1012?style=flat-square">
-<a href="https://github.com/BasedHardware/omi"><img alt="Hardware: Omi DevKit 1" src="https://img.shields.io/badge/hardware-Omi%20DevKit%201-0f1012?style=flat-square"></a>
+<img alt="Hardware: FreeClip 2 | Omi DevKit 1" src="https://img.shields.io/badge/hardware-FreeClip%202%20%7C%20Omi%20DevKit%201-0f1012?style=flat-square">
 
-[Quick start](#quick-start) · [What you need](#what-you-need) · [Build log](https://mingyang.dev/personal-ai-agent-1-hardware/) · [FAQ](#faq) · [Discussions](https://github.com/leemingynng-create/yuyin/discussions) · [中文](README.zh-CN.md)
+[FreeClip 2 Notes](FREECLIP.md) · [Quick start](#quick-start) · [What you need](#what-you-need) · [FAQ](#faq) · [中文](README.zh-CN.md)
 
 <br>
 
-<img src="docs/media/demo-en.webp" width="240" alt="Yuyin on iPhone: the Device, Today, Summary and Settings tabs">
-<img src="docs/media/en-today.jpg" width="240" alt="Today: a narrative timeline with a real quote, what went well and what could improve">
-<img src="docs/media/en-summary.jpg" width="240" alt="Summary: up to three insights, and sparks that expire unless saved">
+<img src="docs/media/freeclip-closed.png" width="195" alt="Idle: 3D FreeClip 2 charging case closed">
+<img src="docs/media/freeclip-open.png" width="195" alt="Recording: 3D case opens with ear chime">
+<img src="docs/media/freeclip-today.png" width="195" alt="Today: dark Apple-native narrative timeline">
+<img src="docs/media/freeclip-ideas.png" width="195" alt="Ideas: AI-distilled insights and sparks">
 
-<sub>The app's built-in demo day. People and events are made up; nothing here is a real recording.</sub>
+<br>
+
+<img src="docs/media/freeclip-widget.png" width="320" alt="iOS Home Screen Widget with 3D FreeClip 2 case, live timer and battery">
+
+<sub>Built-in demo data screenshots on iPhone — people and events are fictional. Forked from <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a> with FreeClip 2 HFP capture, auto-resume after calls/media, 3D case UI, Home Screen widget, BLE battery reading and wired USB sync. See <a href="FREECLIP.md">FREECLIP.md</a>.</sub>
 
 </div>
 

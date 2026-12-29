@@ -4459,7 +4459,7 @@ def main():
                     web.post("/v1/ask", post_ask), web.get("/v1/observability/today", get_observability),
                     web.get("/v1/prefs/focus", get_focus), web.put("/v1/prefs/focus", put_focus), web.get("/v1/marks", get_marks)])
     log(f"余音服务 {VERSION} 启动：0.0.0.0:{PORT}，数据在 {DATA}，转写走 {ASR}（备用 {VOICE}）")
-    web.run_app(app, host="0.0.0.0", port=PORT, print=None)
+    web.run_app(app, host=os.environ.get("YUYIN_BIND", "0.0.0.0"), port=PORT, print=None)
 
 
 if __name__ == "__main__":

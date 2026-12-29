@@ -172,7 +172,7 @@ struct Segment: Decodable, Identifiable {
         Segment(start_ms: start_ms, end_ms: end_ms, lines: ls, place: place, hr: hr, lat: lat, lon: lon, hrs: hrs, n: n, n_clear: n_clear, n_mine: n_mine, n_others: n_others, talk_ms: talk_ms)
     }
 }
-struct Line: Decodable, Identifiable {
+struct Line: Codable, Identifiable {
     let id: Int
     let t: Int
     let text: String

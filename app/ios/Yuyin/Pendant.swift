@@ -59,7 +59,7 @@ final class Pendant: NSObject, ObservableObject {
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
     private var audio: CBCharacteristic?, batt: CBCharacteristic?, ctrl: CBCharacteristic?
-    private var want = true, isPaused = false, yielding = false
+    private var want = false, isPaused = false, yielding = false
     private var refused = 0, prevID: UUID?, dropped: UUID?     // 0.18：吊坠不认这台手机时别循环重连，换回原来那个
     private var poll: Timer?
 
@@ -80,6 +80,11 @@ final class Pendant: NSObject, ObservableObject {
             if let b = Config.arg("-lastbat") { lastBattery = Int(b) }
             return
         }
+        if UserDefaults.standard.bool(forKey: "usePendant") { setPaused(true); connect() }
+    }
+
+    private func prepareBLE() {
+        guard central == nil, !Config.demo else { return }
         central = CBCentralManager(delegate: self, queue: q, options: [CBCentralManagerOptionRestoreIdentifierKey: "yuyin.central"])
         poll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] t in
             guard let self else { return }
@@ -91,10 +96,11 @@ final class Pendant: NSObject, ObservableObject {
         }
     }
 
-    func connect() { want = true; q.async { self.search() } }
+    func connect() { guard UserDefaults.standard.bool(forKey: "usePendant") else { return }; prepareBLE(); want = true; q.async { self.search() } }
 
     func disconnect() {
         want = false
+        store.endStream()
         q.async {
             self.central?.stopScan()
             if let p = self.peripheral { self.central.cancelPeripheralConnection(p) }
@@ -260,6 +266,7 @@ extension Pendant: CBCentralManagerDelegate {
     }
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+        guard want else { c.cancelPeripheralConnection(p); return }
         if let id = boundID, p.identifier != id {           // 连上的不是绑定的那个（换吊坠前留下的连接）：马上放掉，别占着它
             log("连上的不是绑定的吊坠，断开：\(p.identifier)")
             c.cancelPeripheralConnection(p)
@@ -345,7 +352,7 @@ extension Pendant: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
         log("特征 \(s.uuid.uuidString)：\((s.characteristics ?? []).map { $0.uuid.uuidString })")
         for ch in s.characteristics ?? [] {
-            if ch.uuid == Self.audioData { audio = ch; if !isPaused { p.setNotifyValue(true, for: ch) } }
+            if ch.uuid == Self.audioData { audio = ch; if want && !isPaused { p.setNotifyValue(true, for: ch) } }
             if ch.uuid == Self.ctrlChar { ctrl = ch; DispatchQueue.main.async { self.secure = true } }
             if ch.uuid == Self.fwRevision { p.readValue(for: ch) }
             if ch.uuid == Self.batteryLevel {
@@ -357,7 +364,7 @@ extension Pendant: CBPeripheralDelegate {
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
         guard let v = ch.value else { return }
-        if ch.uuid == Self.audioData { store.ingest(v) }
+        if ch.uuid == Self.audioData, want, !isPaused { store.ingest(v) }
         else if ch.uuid == Self.fwRevision {
             let s = String(decoding: v, as: UTF8.self)
             DispatchQueue.main.async { self.fw = s; if !s.contains("yy") { self.secure = false } }

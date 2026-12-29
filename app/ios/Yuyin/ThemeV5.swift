@@ -7,11 +7,11 @@ enum V5 {
     static func dyn(_ light: UInt32, _ dark: UInt32, _ la: CGFloat = 1, _ da: CGFloat = 1) -> Color {
         Color(uiColor: UIColor { t in t.userInterfaceStyle == .dark ? UIColor(hex: dark, alpha: da) : UIColor(hex: light, alpha: la) })
     }
-    static let bg = dyn(0xEEF0F6, 0x0C0E14)
-    static let washTop = dyn(0xDDE0EE, 0x141726)
-    static let card = dyn(0xFFFFFF, 0x181B26, 0.94, 0.92)
-    static let cardSolid = dyn(0xFFFFFF, 0x181B26)
-    static let cardSoft = dyn(0xE6E9F2, 0x212536)
+    static let bg = dyn(0xEEF0F6, 0x000000)
+    static let washTop = dyn(0xDDE0EE, 0x0B0D14)
+    static let card = dyn(0xFFFFFF, 0x1C1C1E, 0.94, 0.96)
+    static let cardSolid = dyn(0xFFFFFF, 0x1C1C1E)
+    static let cardSoft = dyn(0xE6E9F2, 0x2C2C2E)
     static let border = dyn(0x0F172A, 0xFFFFFF, 0.08, 0.09)
     static let borderHi = dyn(0xFFFFFF, 0xFFFFFF, 0.92, 0.08)
     static let ink = dyn(0x111827, 0xF3F5FA)
@@ -54,17 +54,11 @@ struct Porcelain: ViewModifier {
     var stroke: Color = V5.border
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
-        // 0.17.1：投影只投在底板上，而且底板是不透明的（以前投在整张卡上：半透明 + 每个字都算影子，滑动掉帧）
         content
             .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(V5.bg)
-                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill))
-                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(stroke, lineWidth: 0.5))
-                    .overlay(alignment: .top) {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(LinearGradient(colors: [V5.borderHi, .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.08)), lineWidth: 1)
-                    }
-                    .shadow(color: scheme == .dark ? .black.opacity(0.42) : V5.shadow.opacity(0.065), radius: 14, y: 6)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(scheme == .dark ? Color(uiColor: .secondarySystemBackground) : fill)
+                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.06) : stroke, lineWidth: 0.5))
             }
     }
 }
@@ -76,10 +70,7 @@ extension View {
 /// 页面底：画布色 + 顶部雾气
 struct V5Background: View {
     var body: some View {
-        ZStack(alignment: .top) {
-            V5.bg
-            LinearGradient(colors: [V5.washTop, V5.bg], startPoint: .top, endPoint: .bottom).frame(height: 320)
-        }.ignoresSafeArea()
+        Color.black.ignoresSafeArea()
     }
 }
 
