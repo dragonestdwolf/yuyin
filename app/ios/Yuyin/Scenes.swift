@@ -23,6 +23,7 @@ struct SceneData: Decodable {
     var filled: Bool? = nil         // 你在「补一句」里补的
     var guess: Bool? = nil          // 0.17：没戴手表的夜里，按手机推算的睡觉
     var v5: SceneV5? = nil          // 0.18：做得好 / 可改进 / 代表性原话 / 压力分 / 几条灵感
+    var ag_turns: Int? = nil        // Antigravity 对话轮数
 }
 struct Cov: Decodable, Equatable { var audio: Double; var hr: Double; var phone: Double }
 struct Judge: Decodable, Equatable { var doing: String; var short: String? = nil; var sure: String? = nil; var why: [String]? = nil; var body: String? = nil; var tip: String? = nil }
@@ -30,7 +31,7 @@ struct SumBullet: Decodable, Equatable { var k: String; var v: String }
 struct SumSection: Decodable, Equatable { var heading: String; var takeaway: String? = nil; var bullets: [SumBullet]? = nil; var detail: String? = nil; var quote: String? = nil }
 struct SummBody: Decodable, Equatable { var topic: String? = nil; var title: String; var tags: [String]? = nil; var gist: String; var sections: [SumSection]? = nil; var points: [String]? = nil; var todos: [String]? = nil }
 struct Feedback: Decodable, Equatable { var ok: Bool; var fix: String? = nil }
-struct DayAI: Decodable { var headline: String; var highlights: [String]? = nil; var body: String? = nil; var tip: String? = nil }
+struct DayAI: Decodable { var headline: String; var highlights: [String]? = nil; var top_ids: [Int]? = nil; var body: String? = nil; var tip: String? = nil }
 
 /// 移动方式的中文名
 func moveName(_ k: String?) -> String? {
@@ -50,8 +51,11 @@ struct DayScene: Identifiable, Equatable {
     var fb: Feedback? = nil
     var trust = "full", why: String? = nil, cards = 0, filled = false, cov: Cov? = nil, sleepGuess = false
     var v5: SceneV5? = nil
+    var source: String = "talk"
+    var agTurns: Int? = nil
+    var isAntigravity: Bool { source == "antigravity" }
     var id: Int { a }
-    static func == (l: DayScene, r: DayScene) -> Bool { l.a == r.a && l.b == r.b && l.ai == r.ai && l.judge == r.judge && l.fb == r.fb && l.trust == r.trust && l.cards == r.cards && l.filled == r.filled && l.v5 == r.v5 && l.segments.map(\.count) == r.segments.map(\.count) }
+    static func == (l: DayScene, r: DayScene) -> Bool { l.a == r.a && l.b == r.b && l.ai == r.ai && l.summ == r.summ && l.judge == r.judge && l.fb == r.fb && l.trust == r.trust && l.cards == r.cards && l.filled == r.filled && l.v5 == r.v5 && l.source == r.source && l.agTurns == r.agTurns && l.segments.map(\.count) == r.segments.map(\.count) }
     var inferred: Bool { trust == "nopend" && fb?.fix == nil && !filled }    // 没录音，判断只是推测
     var yours: Bool { fb?.fix != nil || filled }                               // 你改过 / 你补的
     /// 卡片的大标题：你改过的 > AI 判断 > 场景名（只用来显示：固定的中文名按界面语言翻译）
@@ -87,11 +91,13 @@ struct DayScene: Identifiable, Equatable {
         case let s where s.contains("音乐"): return "music.note"
         case let s where s.contains("视频") || s.contains("电视"): return "play.rectangle.fill"
         case "对话": return "bubble.left.and.bubble.right.fill"
+        case "Antigravity": return "sparkles"
         default: return "mappin.and.ellipse"
         }
     }
     static func tint(_ n: String) -> Color {
         switch icon(n) {
+        case "sparkles": return Color(red: 0.22, green: 0.74, blue: 0.97)
         case "moon.zzz.fill": return Color(red: 0.36, green: 0.36, blue: 0.85)
         case "figure.climbing", "figure.pool.swim", "figure.yoga", "dumbbell.fill", "figure.hiking", "figure.mixed.cardio": return Color(red: 0.96, green: 0.45, blue: 0.1)
         case "house.fill": return Color(red: 0.95, green: 0.55, blue: 0.2)
@@ -118,7 +124,7 @@ extension DayData {
                 var name = (x.scene?.isEmpty == false ? x.scene : nil) ?? (x.place?.isEmpty == false ? x.place : nil) ?? "对话"
                 if name == "路上", let m = moveName(x.mode) { name = "路上 · " + m }
                 return DayScene(a: x.a, b: x.b, name: name, place: x.place == name ? nil : x.place, ai: x.ai, guess: x.source != "label", segments: [],
-                                judge: x.judge, summ: x.summ, fb: x.fb, trust: x.trust ?? "full", why: x.why, cards: x.cards ?? 0, filled: x.filled ?? false, cov: x.cov, sleepGuess: x.guess ?? false, v5: x.v5)
+                                judge: x.judge, summ: x.summ, fb: x.fb, trust: x.trust ?? "full", why: x.why, cards: x.cards ?? 0, filled: x.filled ?? false, cov: x.cov, sleepGuess: x.guess ?? false, v5: x.v5, source: x.source ?? "talk", agTurns: x.ag_turns)
             }
         } else {
             // 家里没给场景：按地点变了、或者隔了 20 分钟以上来分
@@ -133,10 +139,13 @@ extension DayData {
             }
         }
         guard !out.isEmpty else { return [] }
-        for s in segs {
-            let i = out.firstIndex { $0.a <= s.start_ms && s.start_ms < $0.b }
-                ?? out.indices.min { abs(dist(out[$0], s)) < abs(dist(out[$1], s)) }!
-            out[i].segments.append(s)
+        let voiceIdx = out.indices.filter { !out[$0].isAntigravity }
+        if !voiceIdx.isEmpty {
+            for s in segs {
+                let i = voiceIdx.first { out[$0].a <= s.start_ms && s.start_ms < out[$0].b }
+                    ?? voiceIdx.min { abs(dist(out[$0], s)) < abs(dist(out[$1], s)) }!
+                out[i].segments.append(s)
+            }
         }
         return out
     }
@@ -364,7 +373,7 @@ final class LinePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         Task {
             do {
                 let d = try await Server.audio(lineID: l.id)
-                try? AVAudioSession.sharedInstance().setCategory(.playback)
+                Headset.shared.prepareForLocalPlayback()
                 player = try AVAudioPlayer(data: d)
                 player?.delegate = self
                 player?.play()

@@ -4,8 +4,11 @@ import WidgetKit
 @main
 struct YuyinApp: App {
     @StateObject private var app = AppModel()
-    @StateObject private var headset = Headset()
+    @ObservedObject private var headset = Headset.shared
     init() {
+        MainActor.assumeIsolated {
+            RecordingIntentBridge.toggleYield = { Headset.shared.toggleYield() }
+        }
         USBLink.shared.start()
         SnapTool.runIfAsked()
         if let v = Config.argText("-setlang"), AppLanguage.options.contains(v) { AppLanguage.set(v) }     // 测试用：-setlang system | zh-Hans | en，和在设置里点是一回事（下次打开生效）
@@ -34,7 +37,7 @@ struct RootView: View {
         TabView(selection: $app.tab) {
             Journal(previewOpen: previewOpen).tabItem { Label("录音", systemImage: "waveform") }.tag(0)
             RecordView().tabItem { Label("今日", systemImage: "list.bullet.rectangle") }.tag(1)
-            Ideas().tabItem { Label("灵感", systemImage: "lightbulb") }.tag(2)
+            ReviewView().tabItem { Label("回顾", systemImage: "calendar") }.tag(2)
             Preferences().tabItem { Label("设置", systemImage: "gearshape") }.tag(3)
         }
         .toolbarBackground(.visible, for: .tabBar)
@@ -101,8 +104,18 @@ struct RootView: View {
             if args.contains("-tour") { Task { for t in [1, 2, 3, 1] { try? await Task.sleep(nanoseconds: 3_400_000_000); withAnimation { app.tab = t } } } }   // 录演示用：每 3.4 秒换一栏，最后回到第一栏
             if let i = args.firstIndex(of: "-pair"), i + 1 < args.count { Task { notice = await link.pair(link: args[i + 1]); app.tab = 3 } }
         }
-        .onOpenURL { url in                                   // 点了配对链接：yuyin://pair?u=…&c=…
-            Task { notice = await link.pair(link: url.absoluteString); app.tab = 3 }
+        .onOpenURL { url in                                   // yuyin://resume | yuyin://yield | yuyin://pair?u=…&c=…
+            guard url.scheme == "yuyin" else { return }
+            switch url.host {
+            case "resume":
+                Headset.shared.reclaimFromMedia()
+            case "yield":
+                Headset.shared.yieldForMedia()
+            case "pair":
+                Task { notice = await link.pair(link: url.absoluteString); app.tab = 3 }
+            default:
+                break
+            }
         }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
     }

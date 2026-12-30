@@ -24,9 +24,10 @@ extension DayScene {
     var social: Bool { others > 0 && talkMs >= 120_000 }
     var sparkN: Int { v5?.sparks ?? 0 }
     var hrAvg: Int? { let h = segments.compactMap(\.hr); return h.isEmpty ? nil : h.reduce(0, +) / h.count }
-    var railColor: Color { missing ? V5.faint : V5.tone(stress: stress, social: social) }
+    var railColor: Color { isAntigravity ? V5.blue : (missing ? V5.faint : V5.tone(stress: stress, social: social)) }
     /// 「低压专注 · ♥ 66」
     var mood: (String, Color, Color) {
+        if isAntigravity { return ("Antigravity", V5.blue, V5.blueSoft) }
         let hr = hrAvg.map { " · ♥ \($0)" } ?? ""
         if missing { return (String(localized: "推测"), V5.amber, V5.amberSoft) }
         if isSleep { return (String(localized: "睡觉") + hr, V5.purple, V5.purpleSoft) }
@@ -36,6 +37,7 @@ extension DayScene {
         return (String(localized: "平稳") + hr, V5.sub, V5.cardSoft)
     }
     var whoLine: String {
+        if isAntigravity { return "Antigravity · \(agTurns ?? 0) 轮对话" }
         if clear == 0 { return missing ? String(localized: "没录到说话") : String(localized: "没说话") }
         if others == 0 { return String(localized: "独白 · \(clear) 句") }
         return String(localized: "和 \(others) 人 · \(clear) 句")
@@ -51,6 +53,9 @@ struct TodayStream: View {
     var open: (Int) -> Void
     var fillGap: (Int, Int) -> Void
     @State private var activeTopic: String? = nil
+    @State private var sourceFilter: String? = nil
+
+    private var hasAntigravity: Bool { scenes.contains(where: \.isAntigravity) }
 
     private var dayTopics: [String] {
         var seen = Set<String>(), out = [String]()
@@ -77,19 +82,40 @@ struct TodayStream: View {
         }
         return out
     }
+    /// 确定性去噪：睡觉、无录音推测、纯日常闲聊、无要点碎片均不算重点
+    static func isNoise(_ s: DayScene) -> Bool {
+        if s.isAntigravity { return false }
+        if s.isSleep || s.missing { return true }
+        let tp = (s.summ?.topic ?? "").trimmingCharacters(in: .whitespaces)
+        if tp == "日常" || tp == "其他" { return true }
+        let hasContent = !(s.summ?.points ?? []).isEmpty || !(s.summ?.todos ?? []).isEmpty || !tp.isEmpty
+        return !hasContent
+    }
     /// v5 的「折叠」：路上或不到 15 分钟、又没说几句、没有复盘和灵感的段
     static func isMinor(_ s: DayScene) -> Bool {
-        (s.isTravel || s.ms < 15 * 60_000) && s.clear < 8 && s.sparkN == 0 && s.v5?.good == nil && s.v5?.improve == nil
+        if s.isAntigravity { return false }
+        return isNoise(s) || ((s.isTravel || s.ms < 15 * 60_000) && s.clear < 8 && s.sparkN == 0)
+    }
+    private var topSet: Set<Int> {
+        Set(day.day_ai?.top_ids ?? [])
     }
     private func keep(_ it: StreamItem) -> Bool {
+        if let sf = sourceFilter {
+            guard case .scene(let s, _) = it else { return false }
+            if sf == "ag" && !s.isAntigravity { return false }
+            if sf == "voice" && s.isAntigravity { return false }
+        }
         if let tp = activeTopic {
             if case .scene(let s, _) = it { return s.summ?.topic == tp }
             return false
         }
         switch (lens, it) {
         case (.all, _): return true
-        case (.focus, .scene(_, let minor)): return !minor
-        case (.focus, .gap): return true
+        case (.focus, .scene(let s, _)):
+            let tops = topSet
+            if !tops.isEmpty { return tops.contains(s.a) }
+            return !Self.isNoise(s)
+        case (.focus, .gap): return false
         case (.stress, .scene(let s, _)): return (s.stress ?? 0) >= 40
         case (.spark, .scene(let s, _)): return s.sparkN > 0
         default: return false
@@ -118,9 +144,9 @@ struct TodayStream: View {
             }
             let hidden = all.count - shown.count
             if hidden > 0 {
-                Button { withAnimation(.easeInOut(duration: 0.2)) { lens = .all } } label: {
+                Button { withAnimation(.easeInOut(duration: 0.2)) { activeTopic = nil; lens = .all } } label: {
                     HStack {
-                        Text(lens == .focus ? "已折叠 \(hidden) 段路上和短暂的，保持安静" : "还有 \(hidden) 段没显示").foregroundStyle(V5.sub)
+                        Text(lens == .focus && activeTopic == nil ? (topSet.isEmpty ? "已折叠 \(hidden) 段闲聊和空白" : "已精选 \(shown.count) 段今日重点，折叠其余 \(hidden) 段") : "还有 \(hidden) 段没显示").foregroundStyle(V5.sub)
                         Spacer()
                         Text("展开全部 ›").foregroundStyle(V5.accent).fontWeight(.semibold)
                     }.font(.system(size: 12.5)).padding(.horizontal, 14).padding(.vertical, 12)
@@ -146,13 +172,28 @@ struct TodayStream: View {
         let topics = dayTopics
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = nil; lens = .focus } } label: {
-                    let on = activeTopic == nil && lens == .focus
+                Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = nil; sourceFilter = nil; lens = .focus } } label: {
+                    let on = activeTopic == nil && sourceFilter == nil && lens == .focus
                     Text("只看重点").font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? V5.bg : V5.sub)
                         .padding(.horizontal, 11).padding(.vertical, 6)
                         .background(on ? AnyShapeStyle(V5.ink) : AnyShapeStyle(V5.card), in: Capsule())
                         .overlay(Capsule().strokeBorder(on ? .clear : V5.border, lineWidth: 0.5))
                 }.buttonStyle(.plain)
+                if hasAntigravity {
+                    Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = nil; sourceFilter = sourceFilter == "voice" ? nil : "voice" } } label: {
+                        let on = sourceFilter == "voice"
+                        Text("语音").font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? V5.bg : V5.sub)
+                            .padding(.horizontal, 11).padding(.vertical, 6)
+                            .background(on ? AnyShapeStyle(V5.ink) : AnyShapeStyle(V5.card), in: Capsule())
+                            .overlay(Capsule().strokeBorder(on ? .clear : V5.border, lineWidth: 0.5))
+                    }.buttonStyle(.plain)
+                    Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = nil; sourceFilter = sourceFilter == "ag" ? nil : "ag" } } label: {
+                        let on = sourceFilter == "ag"
+                        Text("Antigravity").font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? V5.bg : V5.blue)
+                            .padding(.horizontal, 11).padding(.vertical, 6)
+                            .background(on ? AnyShapeStyle(V5.blue) : AnyShapeStyle(V5.blueSoft), in: Capsule())
+                    }.buttonStyle(.plain)
+                }
                 ForEach(topics, id: \.self) { tp in
                     let on = activeTopic == tp
                     Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = on ? nil : tp } } label: {
@@ -161,8 +202,8 @@ struct TodayStream: View {
                             .background(on ? AnyShapeStyle(V5.accent) : AnyShapeStyle(V5.accentSoft), in: Capsule())
                     }.buttonStyle(.plain)
                 }
-                Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = nil; lens = .all } } label: {
-                    let on = activeTopic == nil && lens == .all
+                Button { withAnimation(.easeInOut(duration: 0.18)) { activeTopic = nil; sourceFilter = nil; lens = .all } } label: {
+                    let on = activeTopic == nil && sourceFilter == nil && lens == .all
                     Text("全部 \(n)").font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? V5.bg : V5.sub)
                         .padding(.horizontal, 11).padding(.vertical, 6)
                         .background(on ? AnyShapeStyle(V5.ink) : AnyShapeStyle(V5.card), in: Capsule())
@@ -209,21 +250,21 @@ struct TodayStream: View {
         return Button { open(s.a) } label: {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
-                    Text("\(clock(s.a)) – \(clock(s.b)) · \(displayName(s.name == "对话" ? (s.place ?? "对话") : s.name))").font(.system(size: 11.5, weight: .medium).monospacedDigit()).foregroundStyle(V5.faint).lineLimit(1)
+                    Text(s.isAntigravity ? "\(clock(s.a)) – \(clock(s.b)) · Antigravity" : "\(clock(s.a)) – \(clock(s.b)) · \(displayName(s.name == "对话" ? (s.place ?? "对话") : s.name))").font(.system(size: 11.5, weight: .medium).monospacedDigit()).foregroundStyle(V5.faint).lineLimit(1)
                     Spacer(minLength: 4)
                     if let tp = s.summ?.topic, !tp.isEmpty, tp != "日常", tp != "其他", !s.missing {
-                        V5Chip(text: "#\(tp)", color: V5.accent, bg: V5.accentSoft)
+                        V5Chip(text: "#\(tp)", color: s.isAntigravity ? V5.blue : V5.accent, bg: s.isAntigravity ? V5.blueSoft : V5.accentSoft)
                     } else {
                         V5Chip(text: s.yours ? String(localized: "你写的") : m.0, color: s.yours ? V5.accent : m.1, bg: s.yours ? V5.accentSoft : m.2)
                     }
                 }
-                Text(s.yours ? s.doing : (s.summ?.title.isEmpty == false ? s.summ!.title : s.doing)).font(.system(size: 16, weight: .bold)).foregroundStyle(V5.ink).lineLimit(1)
+                Text(s.yours ? s.doing : (s.summ?.title.isEmpty == false ? s.summ!.title : (s.isAntigravity ? (s.place ?? "Antigravity 对话") : s.doing))).font(.system(size: 16, weight: .bold)).foregroundStyle(V5.ink).lineLimit(1)
                 if let tags = s.summ?.tags, !tags.isEmpty, !s.missing {
                     HStack(spacing: 6) {
                         ForEach(tags.prefix(3), id: \.self) { t in
-                            Text(t).font(.system(size: 11, weight: .medium)).foregroundStyle(V5.accent)
+                            Text(t).font(.system(size: 11, weight: .medium)).foregroundStyle(s.isAntigravity ? V5.blue : V5.accent)
                                 .padding(.horizontal, 7).padding(.vertical, 3)
-                                .background(V5.accentSoft, in: Capsule()).lineLimit(1)
+                                .background(s.isAntigravity ? V5.blueSoft : V5.accentSoft, in: Capsule()).lineLimit(1)
                         }
                     }
                 }
@@ -304,6 +345,7 @@ struct MonthCalendarSheet: View {
 /// 一段的原话（详情页里）：每句后面可以「+ 灵感」，存进总结页的灵感库（48 小时，收藏永久）
 struct SceneLinesV5: View {
     let a: Int, b: Int
+    var isAntigravity: Bool = false
     @State private var lines: [Line] = []
     @State private var next: String?
     @State private var loading = false
@@ -321,7 +363,7 @@ struct SceneLinesV5: View {
                 HStack(alignment: .top, spacing: 8) {
                     Text(clock(l.t)).font(.system(size: 11).monospacedDigit()).foregroundStyle(V5.faint).frame(width: 38, alignment: .leading).padding(.top, 2)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(l.who == "me" ? "我" : l.who == "other" ? "别人" : "未识别").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(l.who == "me" ? V5.accent : V5.faint)
+                        Text(l.who == "me" ? "我" : l.who == "other" ? (isAntigravity ? "Antigravity" : "别人") : "未识别").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(l.who == "me" ? V5.accent : (isAntigravity ? V5.blue : V5.faint))
                         Text(l.text).font(.system(size: 14)).foregroundStyle(l.low == true ? V5.sub : V5.ink).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
@@ -345,7 +387,7 @@ struct SceneLinesV5: View {
     }
     private func more() async {
         loading = true
-        if let (ls, n) = try? await Server.lines(from: a, to: b, after: next, limit: 80) { lines += ls; next = n } else { next = nil }
+        if let (ls, n) = try? await Server.lines(from: a, to: b, after: next, limit: 80, source: isAntigravity ? "antigravity" : nil) { lines += ls; next = n } else { next = nil }
         loading = false
     }
     private func spark(_ l: Line) async {

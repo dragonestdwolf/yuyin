@@ -499,6 +499,7 @@ struct SceneDetail: Decodable {
         var hasMore: Bool { cal != nil || wifi != nil || audio != nil || noise != nil || sun_min != nil || charging_min != nil }
     }
     let a: Int, b: Int, title: String
+    var source: String? = nil
     let signals: Signals
     let judge: Judge?, summ: SummBody?, fb: Feedback?
     var place: String? = nil
@@ -554,7 +555,7 @@ struct EpisodeView: View {
                         if !(isBody && d.signals.talk.n == 0) { talkSection(d) }
                         if d.signals.hasMore { moreSection(d.signals) }
                     }
-                    if d.signals.talk.n > 0 { SceneLinesV5(a: d.a, b: d.b).padding(.top, 4) }      // 0.18：原话
+                    if d.signals.talk.n > 0 { SceneLinesV5(a: d.a, b: d.b, isAntigravity: d.source == "antigravity").padding(.top, 4) }      // 0.18：原话
                 } else if isDecodeErr, let err {
                     Text(err).foregroundStyle(Color.sub).padding(.top, 60).frame(maxWidth: .infinity)
                 } else if let s = scene {

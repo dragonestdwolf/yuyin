@@ -468,6 +468,7 @@ final class ContextCollector: NSObject, ObservableObject, CLLocationManagerDeleg
         let a = cal.date(byAdding: .day, value: first ? -30 : -1, to: today)!, b = cal.date(byAdding: .day, value: 2, to: today)!
         let ms = { (d: Date) in Int(d.timeIntervalSince1970 * 1000) }
         let list = events.events(matching: events.predicateForEvents(withStart: a, end: b, calendars: nil))
+            .filter { $0.calendar?.title != ProjectCalendarSync.calendarTitle }
         calToday = list.filter { !$0.isAllDay && cal.isDateInToday($0.startDate) }.count
         let evs: [[String: Any]] = list.map { e in
             var o: [String: Any] = ["id": e.eventIdentifier ?? e.calendarItemIdentifier, "a": ms(e.startDate), "b": ms(e.endDate), "title": e.title ?? "",
@@ -482,6 +483,9 @@ final class ContextCollector: NSObject, ObservableObject, CLLocationManagerDeleg
         UserDefaults.standard.set(sig, forKey: "calSig")
         calQ.add([line])
         if first { UserDefaults.standard.set(true, forKey: "calBackfilled"); log("日历：第一次补了 \(evs.count) 件（最近 30 天）") }
+        if !Self.off("cal"), EKEventStore.authorizationStatus(for: .event) == .fullAccess {
+            Task { @MainActor in await ProjectCalendarSync.shared.sync(force: false) }
+        }
     }
 
     // MARK: 移动方式（手机自带的「运动与健身」：静止 / 走路 / 跑步 / 坐车 / 骑车）
@@ -530,5 +534,190 @@ final class ContextCollector: NSObject, ObservableObject, CLLocationManagerDeleg
     /// 一条记录可能同时标了几种（等红灯的车既是坐车也是静止）：按 坐车 > 骑车 > 跑步 > 走路 > 静止 取一种。
     private static func kind(_ a: CMMotionActivity) -> String {
         a.automotive ? "automotive" : a.cycling ? "cycling" : a.running ? "running" : a.walking ? "walking" : a.stationary ? "stationary" : "unknown"
+    }
+}
+
+// MARK: 项目跨度自动同步到系统日历（独立子日历「余音 · 项目」，iCloud 跨平台同步）
+
+@MainActor final class ProjectCalendarSync: ObservableObject {
+    static let shared = ProjectCalendarSync()
+    static let calendarTitle = "余音 · 项目"
+    private static let enabledKey = "syncProjectCalendar"
+    private static let calIdKey = "projectCalendarIdentifier"
+
+    @Published var enabled: Bool {
+        didSet {
+            UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
+            Task {
+                if enabled { await sync(force: true) }
+                else { removeCalendar() }
+            }
+        }
+    }
+    @Published var syncing = false
+    @Published var statusText = ""
+
+    private let store = EKEventStore()
+    private var lastSync = Date.distantPast
+
+    struct SpanItem: Decodable {
+        let id: String
+        let topic: String
+        let start_day: String
+        let end_day: String
+        let active_days: Int
+        let span_days: Int
+        let sessions: Int
+        let title: String
+        let notes: String
+    }
+    private struct TimelineResp: Decodable { let spans: [SpanItem] }
+
+    private init() {
+        if UserDefaults.standard.object(forKey: Self.enabledKey) == nil {
+            UserDefaults.standard.set(true, forKey: Self.enabledKey)
+        }
+        self.enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+    }
+
+    private func ensurePermission() async -> Bool {
+        let st = EKEventStore.authorizationStatus(for: .event)
+        if st == .fullAccess { return true }
+        if st == .notDetermined { return (try? await store.requestFullAccessToEvents()) ?? false }
+        return false
+    }
+
+    private func findCalendar() -> EKCalendar? {
+        if let cid = UserDefaults.standard.string(forKey: Self.calIdKey), let c = store.calendar(withIdentifier: cid) {
+            return c
+        }
+        if let c = store.calendars(for: .event).first(where: { $0.title == Self.calendarTitle }) {
+            UserDefaults.standard.set(c.calendarIdentifier, forKey: Self.calIdKey)
+            return c
+        }
+        return nil
+    }
+
+    private func findOrCreateCalendar() -> EKCalendar? {
+        if let c = findCalendar() { return c }
+        let cal = EKCalendar(for: .event, eventStore: store)
+        cal.title = Self.calendarTitle
+        cal.cgColor = UIColor(red: 0.22, green: 0.48, blue: 0.92, alpha: 1).cgColor
+        let sources = store.sources
+        if let icloud = sources.first(where: { $0.sourceType == .calDAV && $0.title.localizedCaseInsensitiveContains("icloud") })
+            ?? sources.first(where: { $0.sourceType == .calDAV })
+            ?? store.defaultCalendarForNewEvents?.source
+            ?? sources.first(where: { $0.sourceType == .local }) {
+            cal.source = icloud
+        } else {
+            return nil
+        }
+        do {
+            try store.saveCalendar(cal, commit: true)
+            UserDefaults.standard.set(cal.calendarIdentifier, forKey: Self.calIdKey)
+            return cal
+        } catch {
+            log("创建项目日历失败：\(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    func removeCalendar() {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess, let cal = findCalendar() else {
+            statusText = "已关闭"
+            return
+        }
+        do {
+            try store.removeCalendar(cal, commit: true)
+            UserDefaults.standard.removeObject(forKey: Self.calIdKey)
+            statusText = "已移除「\(Self.calendarTitle)」日历"
+        } catch {
+            statusText = "移除失败：\(error.localizedDescription)"
+        }
+    }
+
+    func sync(force: Bool = false) async {
+        guard enabled, !Config.demo, !syncing else { return }
+        if !force, Date().timeIntervalSince(lastSync) < 900 { return }
+        guard await ensurePermission() else {
+            statusText = "未获得日历完整读写权限"
+            return
+        }
+        syncing = true
+        defer { syncing = false }
+        do {
+            let obj = try await Server.call("/v1/projects/timeline?days=90", timeout: 15)
+            let raw = try JSONSerialization.data(withJSONObject: obj)
+            let resp = try JSONDecoder().decode(TimelineResp.self, from: raw)
+            guard let cal = findOrCreateCalendar() else {
+                statusText = "无法创建系统日历"
+                return
+            }
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.dateFormat = "yyyy-MM-dd"
+            let gcal = Calendar.current
+            let winStart = gcal.date(byAdding: .day, value: -100, to: Date())!
+            let winEnd = gcal.date(byAdding: .day, value: 14, to: Date())!
+            let existing = store.events(matching: store.predicateForEvents(withStart: winStart, end: winEnd, calendars: [cal]))
+            var byTag: [String: EKEvent] = [:]
+            for e in existing {
+                if let tag = Self.extractTag(e.notes) {
+                    if byTag[tag] != nil {
+                        try? store.remove(e, span: .thisEvent, commit: false)
+                    } else {
+                        byTag[tag] = e
+                    }
+                }
+            }
+            var seen = Set<String>()
+            var changed = 0
+            for sp in resp.spans {
+                guard let sd = df.date(from: sp.start_day), let ed = df.date(from: sp.end_day) else { continue }
+                let sDay = gcal.startOfDay(for: sd)
+                let eDay = gcal.date(byAdding: DateComponents(day: 1, second: -1), to: gcal.startOfDay(for: ed)) ?? ed
+                seen.insert(sp.id)
+                if let ev = byTag[sp.id] {
+                    let sameStart = gcal.isDate(ev.startDate, inSameDayAs: sDay)
+                    let sameEnd = gcal.isDate(ev.endDate, inSameDayAs: eDay)
+                    if ev.title == sp.title && ev.notes == sp.notes && ev.isAllDay && sameStart && sameEnd {
+                        continue
+                    }
+                    ev.title = sp.title
+                    ev.notes = sp.notes
+                    ev.isAllDay = true
+                    ev.startDate = sDay
+                    ev.endDate = eDay
+                    try store.save(ev, span: .thisEvent, commit: false)
+                    changed += 1
+                } else {
+                    let ev = EKEvent(eventStore: store)
+                    ev.calendar = cal
+                    ev.title = sp.title
+                    ev.notes = sp.notes
+                    ev.isAllDay = true
+                    ev.startDate = sDay
+                    ev.endDate = eDay
+                    try store.save(ev, span: .thisEvent, commit: false)
+                    changed += 1
+                }
+            }
+            for (tag, ev) in byTag where !seen.contains(tag) {
+                try? store.remove(ev, span: .thisEvent, commit: false)
+                changed += 1
+            }
+            if changed > 0 { try store.commit() }
+            lastSync = Date()
+            statusText = "已同步 \(resp.spans.count) 条项目跨度"
+            if changed > 0 { log("项目日历：同步 \(resp.spans.count) 条跨度（变更 \(changed)）") }
+        } catch {
+            statusText = "同步失败：\(error.localizedDescription)"
+        }
+    }
+
+    private static func extractTag(_ notes: String?) -> String? {
+        guard let notes, let r1 = notes.range(of: "[yuyin-project:"),
+              let r2 = notes[r1.upperBound...].range(of: "]") else { return nil }
+        return String(notes[r1.upperBound..<r2.lowerBound])
     }
 }

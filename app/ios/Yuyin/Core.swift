@@ -263,9 +263,10 @@ enum Server {
         return d
     }
     /// 一段时间里的原文，一页一页取（0.16）。回 (这一页, 下一页的游标；没了是 nil)
-    static func lines(from a: Int, to b: Int, after: String? = nil, limit: Int = 150) async throws -> ([Line], String?) {
+    static func lines(from a: Int, to b: Int, after: String? = nil, limit: Int = 150, source: String? = nil) async throws -> ([Line], String?) {
         await ready()
-        var r = try request("/v1/lines?from=\(a)&to=\(b)&limit=\(limit)" + (after.map { "&after=\($0)" } ?? ""))
+        let src = source.map { "&source=\($0)" } ?? ""
+        var r = try request("/v1/lines?from=\(a)&to=\(b)&limit=\(limit)" + (after.map { "&after=\($0)" } ?? "") + src)
         r.timeoutInterval = 15
         let (data, resp) = try await URLSession.shared.data(for: r)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw Failure(errorDescription: String(localized: "家里的服务出错了")) }

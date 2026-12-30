@@ -219,7 +219,7 @@ final class ClipPlayer: ObservableObject {
                 try? await Task.sleep(nanoseconds: 1_500_000_000); if playing == id { playing = nil }; return
             }
             guard playing == id else { return }
-            try? AVAudioSession.sharedInstance().setCategory(.playback)
+            Headset.shared.prepareForLocalPlayback()
             p = try? AVAudioPlayer(data: data)
             p?.play()
             let dur = p?.duration ?? 0

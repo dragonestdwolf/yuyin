@@ -59,7 +59,8 @@ private func pinHighlighted(_ raw: String, size: CGFloat = 14) -> Text {
     }
 }
 
-private struct History: View {
+struct History: View {
+    var initialMode: Int = 0
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var ear: Headset
@@ -177,6 +178,7 @@ private struct History: View {
                 }
             }
             .navigationTitle("记录")
+            .onAppear { mode = initialMode }
             .searchable(text: $query, prompt: "搜索当天原话")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
@@ -294,7 +296,7 @@ private struct EntryDetail: View {
             do {
                 let data = try await Server.audio(lineID: line.id)
                 guard !Task.isCancelled, !ear.active else { return }
-                try AVAudioSession.sharedInstance().setCategory(.playback)
+                Headset.shared.prepareForLocalPlayback()
                 let p = try AVAudioPlayer(data: data)
                 player = p
                 guard p.play() else { message = "无法播放"; return }
@@ -601,6 +603,7 @@ private struct SettingsRow: View {
 
 struct Preferences: View {
     @EnvironmentObject var ear: Headset
+    @ObservedObject private var calSync = ProjectCalendarSync.shared
     @EnvironmentObject var link: ServerLink
     @EnvironmentObject var app: AppModel
     @EnvironmentObject var pendant: Pendant
@@ -639,6 +642,33 @@ struct Preferences: View {
                             Button { ear.forget(); app.tab = 0 } label: {
                                 SettingsRow(icon: "arrow.triangle.2.circlepath", title: "重新选择耳机")
                             }.buttonStyle(.plain).disabled(ear.active || app.demoDay)
+                            rowDivider
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "lock.fill").font(.system(size: 16, weight: .medium)).foregroundStyle(.blue).frame(width: 24, alignment: .center)
+                                    Toggle("录音防劫持锁定", isOn: $ear.lockMode).font(.system(size: 16))
+                                }
+                                Text("开启后刷视频、收提示音不会打断录音；想听高音质媒体时可在灵动岛一键暂让。")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .padding(.leading, 36)
+                            }.padding(.horizontal, 16).padding(.vertical, 10)
+                            rowDivider
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "calendar.badge.clock").font(.system(size: 16, weight: .medium)).foregroundStyle(.blue).frame(width: 24, alignment: .center)
+                                    Toggle("项目跨度同步到系统日历", isOn: $calSync.enabled).font(.system(size: 16))
+                                }
+                                HStack {
+                                    Text(calSync.statusText.isEmpty ? "在苹果日历建独立「余音 · 项目」日历，展示各项目跟进跨度。" : calSync.statusText)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    Spacer()
+                                    if calSync.enabled {
+                                        Button(calSync.syncing ? "同步中…" : "立即同步") {
+                                            Task { await calSync.sync(force: true) }
+                                        }.font(.caption.weight(.semibold)).disabled(calSync.syncing)
+                                    }
+                                }.padding(.leading, 36)
+                            }.padding(.horizontal, 16).padding(.vertical, 10)
                         }
                     }.porcelain(20)
 
@@ -819,7 +849,7 @@ struct Journal: View {
             }.scrollBounceBehavior(.basedOnSize)
         }
         .background(Color.black.ignoresSafeArea()).tint(.white)
-        .sheet(isPresented: $history) { History().tint(.blue) }
+        .sheet(isPresented: $history) { PipelineView().tint(V5.accent) }
         .sheet(isPresented: $pairing) { LinkSheet().tint(.blue) }
     }
 }

@@ -11,6 +11,8 @@ struct SettingsView: View {
     @EnvironmentObject var link: ServerLink
     @EnvironmentObject var context: ContextCollector
     @EnvironmentObject var pendant: Pendant
+    @EnvironmentObject var headset: Headset
+    @ObservedObject private var calSync = ProjectCalendarSync.shared
     @ObservedObject private var watch = WatchLink.shared
     @AppStorage("finish") private var finish = "white"
     @AppStorage("push_card") private var pushCard = true
@@ -44,6 +46,29 @@ struct SettingsView: View {
                     NavigationLink(value: "push") { SettingRow(icon: "bell.fill", color: .red, title: "通知", value: pushCard || pushDev ? String(localized: "要紧的才推") : String(localized: "关了")) }
                 }.listRowBackground(V5.card)
                 Section("采集与识别") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: $headset.lockMode) {
+                            SettingRow(icon: "lock.fill", color: V5.accent, title: "录音防劫持锁定")
+                        }
+                        Text("开启后刷视频、收提示音不会打断录音；想听高音质媒体时可在灵动岛一键暂让。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .padding(.leading, 42)
+                    }.padding(.vertical, 2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: $calSync.enabled) {
+                            SettingRow(icon: "calendar.badge.clock", color: V5.blue, title: "项目跨度同步到系统日历")
+                        }
+                        HStack {
+                            Text(calSync.statusText.isEmpty ? "在苹果日历建独立「余音 · 项目」日历，跨平台展示各项目跟进跨度。" : calSync.statusText)
+                                .font(.footnote).foregroundStyle(.secondary)
+                            Spacer()
+                            if calSync.enabled {
+                                Button(calSync.syncing ? "同步中…" : "立即同步") {
+                                    Task { await calSync.sync(force: true) }
+                                }.font(.footnote.weight(.semibold)).disabled(calSync.syncing)
+                            }
+                        }.padding(.leading, 42)
+                    }.padding(.vertical, 2)
                     NavigationLink(value: "src") { SettingRow(icon: "square.stack.3d.up.fill", color: V5.blue, title: "数据来源", value: String(localized: "\(sourcesOn) 项在记")) }
                     NavigationLink(value: "voice") { SettingRow(icon: "person.wave.2", color: V5.green, title: "我的声音", value: voiceText) }
                     NavigationLink(value: "asr") { SettingRow(icon: "waveform", color: .purple, title: "转录引擎", value: link.engine == "fast" ? String(localized: "SenseVoice · 快") : String(localized: "Qwen3 · 更准")) }
@@ -810,8 +835,7 @@ struct PickSheet: View {
         Task {
             do {
                 let data = try await Server.audio(lineID: l.id)
-                try AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
-                try AVAudioSession.sharedInstance().setActive(true)
+                Headset.shared.prepareForLocalPlayback()
                 player = try AVAudioPlayer(data: data)
                 player?.play()
                 playing = l.id

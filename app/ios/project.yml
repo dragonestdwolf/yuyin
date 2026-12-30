@@ -37,11 +37,12 @@ targets:
       properties:
         CFBundleDisplayName: 余音
         CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "77"
+        CFBundleVersion: "81"
         CFBundleIcons:
           CFBundlePrimaryIcon:
             CFBundleIconFiles: [AppIcon60x60]
         RecordingGroup: $(AppIdentifierPrefix)$(YUYIN_BUNDLE_ID).recordingState
+        NSSupportsLiveActivities: true
         UILaunchScreen: {}
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
@@ -79,7 +80,7 @@ targets:
       properties:
         CFBundleDisplayName: 余音
         CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "77"
+        CFBundleVersion: "81"
         RecordingGroup: $(AppIdentifierPrefix)$(YUYIN_BUNDLE_ID).recordingState
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

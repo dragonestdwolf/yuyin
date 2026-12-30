@@ -22,6 +22,9 @@ enum DemoV5 {
         case ("GET", "/v1/observability/today"): o = observability()
         case ("GET", "/v1/marks"): o = ["date": dayKey(), "marks": [["t": at(10, 18), "scene": t("科技园工位", "Desk at the office"), "a": at(9, 30), "doing": t("一个人梳理设计稿", "Working through the design alone")]]]
         case ("GET", "/v1/prefs/focus"): o = focus
+        case ("GET", "/v1/review/calendar"): o = reviewCalendar()
+        case ("GET", "/v1/review/report"): o = reviewReport(path: path)
+        case ("GET", "/v1/recordings/pipeline"): o = recordingsPipeline()
         case ("PUT", "/v1/prefs/focus"): o = focus.merging(json) { $1 }
         case ("POST", "/v1/ask"):
             o = ["q": json["q"] ?? "", "answer": t("你这几天反复在说同一件事：主界面要安静，想查证据时再一键透视 [1]。午饭时林峰也补了一句：要能看到 AI 过滤掉了什么 [2]。", "You keep coming back to one idea these days: the main screen stays quiet, and one tap shows the evidence when you want it [1]. At lunch Finn added: you should be able to see what the AI filtered out [2]."),
@@ -177,5 +180,90 @@ enum DemoV5 {
                 "funnel": ["recorded_ms": 31_000_000, "speech_ms": 6_840_000, "scenes": 6, "sparks": 5, "insights": 3, "noise_pct": 88],
                 "rescue": rescue,
                 "server": ["version": "0.18", "engine": "accurate", "model": "claude-sonnet", "retain_days": 30, "asr": "Qwen3-ASR"]]
+    }
+
+    private static func reviewCalendar() -> [String: Any] {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month], from: Date())
+        let y = comps.year ?? 2026, m = comps.month ?? 12
+        let ym = String(format: "%04d-%02d", y, m)
+        let samples: [(Int, [String: Int])] = [
+            (2, ["语音记忆": 4, "设计系统": 2]), (3, ["设计系统": 6, "评测体系": 3]), (4, ["语音记忆": 5, "产品调研": 3]),
+            (5, ["评测体系": 7, "设计系统": 2]), (8, ["语音记忆": 8, "设计系统": 4]), (9, ["产品调研": 5, "语音记忆": 3]),
+            (10, ["设计系统": 9, "评测体系": 4]), (11, ["语音记忆": 6, "评测体系": 5]), (12, ["产品调研": 4, "设计系统": 2]),
+            (15, ["语音记忆": 10, "设计系统": 4]), (16, ["评测体系": 6, "语音记忆": 3]), (17, ["设计系统": 8, "产品调研": 4]),
+            (18, ["语音记忆": 7, "评测体系": 4]), (22, ["设计系统": 6, "语音记忆": 5]), (23, ["评测体系": 8, "产品调研": 3]),
+            (24, ["语音记忆": 9, "设计系统": 3]), (25, ["产品调研": 4, "语音记忆": 2]),
+            (29, ["设计系统": 6, "语音记忆": 4, "评测体系": 2]), (30, ["语音记忆": 7, "设计系统": 5, "评测体系": 3, "产品调研": 1])
+        ]
+        var days: [String: Any] = [:]
+        var totals: [String: Int] = [:]
+        var totalSegs = 0
+        for (d, map) in samples {
+            let sum = map.values.reduce(0, +)
+            days[String(format: "%@-%02d", ym, d)] = ["total": sum, "topics": map]
+            totalSegs += sum
+            for (k, v) in map { totals[k, default: 0] += v }
+        }
+        let projects = totals.sorted { $0.value > $1.value }.map { ["id": $0.key, "segs": $0.value] }
+        return ["month": ym, "days": days, "projects": projects, "active_days": days.count, "total_segs": totalSegs]
+    }
+
+    private static func reviewReport(path: String) -> [String: Any] {
+        let kind = path.contains("kind=month") ? "month" : path.contains("kind=week") ? "week" : "day"
+        if kind == "month" {
+            return [
+                "kind": "month", "key": "2026-12", "title": "2026 年 12 月", "range": "2026-12",
+                "total_segs": 168, "active_days": 19,
+                "lead": "本月主线围绕**语音记忆全链路**与**设计系统统一**展开，核心转折是从单点工具收敛为**跨端静默工作流**。",
+                "projects": [
+                    ["id": "语音记忆", "segs": 63, "days": 14, "weeks": 4, "pct": 38,
+                     "arc": "蓝牙采集验证 → 无线异步同步 → 快慢双轨蒸馏落地",
+                     "deliverables": ["跑通 **66 分钟 0 丢帧**长录与本地高准转写", "上线**空间耦合回顾日历**与双源进度矩阵"],
+                     "carryover": "完成全天佩戴续航与弱网补传长测"],
+                    ["id": "设计系统", "segs": 52, "days": 12, "weeks": 4, "pct": 31,
+                     "arc": "组件规范盘点 → 20pt 暗色重构 → 动效与层级定稿",
+                     "deliverables": ["统一 4 个一级页面为**纯黑 20pt 连续圆角**体系", "确立**无描边纯明度层级**交互语言"],
+                     "carryover": "整理公开组件文档与深浅色对比校验"],
+                    ["id": "评测体系", "segs": 35, "days": 9, "weeks": 4, "pct": 21,
+                     "arc": "样本初筛 → 平局判据对齐 → 自动化评审台固化",
+                     "deliverables": ["引入**平局选项**过滤细微主观噪声", "落地并排视觉评审台与盲测题库"],
+                     "carryover": "扩充多场景回归样本集"]
+                ]
+            ]
+        }
+        return [
+            "kind": kind, "key": dayKey(), "title": kind == "week" ? "W53" : "12 月 30 日", "range": kind == "week" ? "12/28 – 12/31" : dayKey(),
+            "total_segs": kind == "week" ? 36 : 16, "active_days": kind == "week" ? 3 : 1,
+            "lead": "**语音记忆**完成快慢双轨与回顾日历定稿，**设计系统**收敛无描边纯紫层级。",
+            "projects": [
+                ["id": "语音记忆", "segs": kind == "week" ? 14 : 7, "days": kind == "week" ? 3 : 1, "weeks": 1, "pct": 44,
+                 "progress": [["d": "12/30", "text": "落地**慢思考全天 Top 5**筛选与双源进度矩阵"], ["d": "12/29", "text": "完成 66 分钟真机长录，**0 丢帧**异步入队"]],
+                 "decision": "用空间耦合「回顾」日历替换独立灵感 Tab", "open": "补齐弱网断连自动续传边界测试"],
+                ["id": "设计系统", "segs": kind == "week" ? 12 : 5, "days": kind == "week" ? 3 : 1, "weeks": 1, "pct": 31,
+                 "progress": [["d": "12/30", "text": "确立**无描边纯明度**热力阶与双源紫蓝区分"]],
+                 "decision": "所有一级卡片统一 20pt 连续圆角", "open": NSNull()],
+                ["id": "评测体系", "segs": kind == "week" ? 10 : 4, "days": kind == "week" ? 2 : 1, "weeks": 1, "pct": 25,
+                 "progress": [["d": "12/30", "text": "对齐**平局选项**判据，仅保留强信号样本"]],
+                 "decision": NSNull(), "open": "确认端到端延迟基线目标"]
+            ]
+        ]
+    }
+
+    private static func recordingsPipeline() -> [String: Any] {
+        return [
+            "date": dayKey(), "total_voice_min": 218, "total_ag_count": 4, "inflight_count": 3, "archived_count": 5,
+            "stage_counts": ["1": 0, "2": 0, "3": 1, "4": 2, "5": 5],
+            "items": [
+                ["id": "voice:1", "source": "voice", "start_ms": at(8, 30), "end_ms": at(8, 52), "start": "08:30", "end": "08:52", "dur_min": 22, "metric_val": 22, "metric_unit": "分钟", "sub_metric": "18 句", "stage": 5, "stage_label": "已入库", "title": "#语音记忆 · 晨间通勤架构梳理"],
+                ["id": "ag:1", "source": "ag", "start_ms": at(9, 10), "end_ms": at(9, 55), "start": "09:10", "end": "09:55", "dur_min": 45, "metric_val": 28, "metric_unit": "轮", "sub_metric": "45 分钟", "stage": 5, "stage_label": "已入库", "title": "#设计系统 · 暗色卡片圆角与层级收敛"],
+                ["id": "voice:2", "source": "voice", "start_ms": at(10, 15), "end_ms": at(11, 20), "start": "10:15", "end": "11:20", "dur_min": 65, "metric_val": 65, "metric_unit": "分钟", "sub_metric": "142 句", "stage": 5, "stage_label": "已入库", "title": "#评测体系 · 盲测样本与平局判据对齐"],
+                ["id": "ag:2", "source": "ag", "start_ms": at(14, 0), "end_ms": at(15, 10), "start": "14:00", "end": "15:10", "dur_min": 70, "metric_val": 44, "metric_unit": "轮", "sub_metric": "70 分钟", "stage": 5, "stage_label": "已入库", "title": "#语音记忆 · 慢思考 Top 5 与异步入队"],
+                ["id": "voice:3", "source": "voice", "start_ms": at(15, 30), "end_ms": at(16, 12), "start": "15:30", "end": "16:12", "dur_min": 42, "metric_val": 42, "metric_unit": "分钟", "sub_metric": "86 句", "stage": 5, "stage_label": "已入库", "title": "#产品调研 · 蓝牙耳机佩戴体验复盘"],
+                ["id": "ag:3", "source": "ag", "start_ms": at(18, 20), "end_ms": at(19, 5), "start": "18:20", "end": "19:05", "dur_min": 45, "metric_val": 19, "metric_unit": "轮", "sub_metric": "45 分钟", "stage": 4, "stage_label": "快整理", "title": "#语音记忆 · 空间耦合回顾日历实现"],
+                ["id": "ag:4", "source": "ag", "start_ms": at(19, 30), "end_ms": at(20, 10), "start": "19:30", "end": "20:10", "dur_min": 40, "metric_val": 15, "metric_unit": "轮", "sub_metric": "40 分钟", "stage": 4, "stage_label": "快整理", "title": "#设计系统 · 双源进度矩阵配色定稿"],
+                ["id": "voice:4", "source": "voice", "start_ms": at(20, 25), "end_ms": at(21, 54), "start": "20:25", "end": "21:54", "dur_min": 89, "metric_val": 89, "metric_unit": "分钟", "sub_metric": "214 句", "stage": 3, "stage_label": "待整理", "title": "已转写 214 句原话，等待封段整理"]
+            ]
+        ]
     }
 }
