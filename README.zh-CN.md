@@ -18,13 +18,13 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/media/freeclip-open.png" width="185" alt="录音：三维 FreeClip 2 耳机盒"></td>
+    <td align="center"><img src="docs/media/freeclip-demo.gif" width="185" alt="真机交互演示：3D FreeClip 2 开盖、双源进度矩阵、今日与回顾热力日历"></td>
     <td align="center"><img src="docs/media/freeclip-today.png" width="185" alt="今日：项目主题粗筛与全局 Top 5 重点"></td>
     <td align="center"><img src="docs/media/freeclip-review.png" width="185" alt="回顾：空间耦合热力日历与按项目周月报"></td>
     <td align="center"><img src="docs/media/freeclip-pipeline.png" width="185" alt="全部记录：录音与对话紫蓝双源 Bento 进度"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>录音</b> · 三维 FreeClip 2</sub></td>
+    <td align="center"><sub><b>真机演示</b> · 3D 开盖与交互</sub></td>
     <td align="center"><sub><b>今日</b> · 慢思考 Top 5</sub></td>
     <td align="center"><sub><b>回顾</b> · 热力日历与周月报</sub></td>
     <td align="center"><sub><b>全部记录</b> · 双源进度矩阵</sub></td>

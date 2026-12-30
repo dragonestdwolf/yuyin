@@ -18,13 +18,13 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/media/freeclip-open.png" width="185" alt="Record: 3D FreeClip 2 charging case"></td>
+    <td align="center"><img src="docs/media/freeclip-demo.gif" width="185" alt="Live iPhone demo: 3D FreeClip 2 case opening, Dual-Source Bento Pipeline, Today, and Spatial Review Calendar"></td>
     <td align="center"><img src="docs/media/freeclip-today.png" width="185" alt="Today: project topic timeline and Top 5 focus"></td>
     <td align="center"><img src="docs/media/freeclip-review.png" width="185" alt="Review: spatial heatmap calendar and project weekly/monthly reports"></td>
     <td align="center"><img src="docs/media/freeclip-pipeline.png" width="185" alt="Pipeline: dual-source voice and AI conversation Bento progress"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Record</b> · 3D FreeClip 2</sub></td>
+    <td align="center"><sub><b>Live Demo</b> · 3D & Flows</sub></td>
     <td align="center"><sub><b>Today</b> · Slow Top-5</sub></td>
     <td align="center"><sub><b>Review</b> · Heatmap & Reports</sub></td>
     <td align="center"><sub><b>Pipeline</b> · Dual-Source Bento</sub></td>
