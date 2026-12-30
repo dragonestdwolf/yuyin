@@ -114,6 +114,8 @@ def log(*a):
 
 # ---------- 库 ----------
 db = sqlite3.connect(os.path.join(DATA, "yuyin.db"))
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("PRAGMA busy_timeout=5000")
 db.executescript("""
 create table if not exists chunks(device text, start_ms integer, end_ms integer, frames integer, lost integer,
                                   bytes integer, received_ms integer, primary key(device, start_ms));
@@ -1353,6 +1355,10 @@ def clock_of(ms):
     return datetime.datetime.fromtimestamp(ms / 1000).strftime("%H:%M")
 
 
+def is_nightly(model):
+    return bool(model and str(model).startswith("nightly:"))
+
+
 def sum_rows(date):
     return {r[0]: {"b": r[1], "sig": r[2], "body": json.loads(r[3]), "model": r[4], "at": r[5]}
             for r in db.execute("select a_ms,b_ms,sig,body,model,created_ms from scene_sum where day=?", (date,)).fetchall()}
@@ -1373,6 +1379,8 @@ def scene_plan(date):
             state = "private"
         elif len(clear) < 3 or chars < 30:
             state = "few"
+        elif c and is_nightly(c.get("model")):
+            state = "ok"
         elif c and (c["sig"] == sig or (live and now - c["at"] < 15 * 60_000)):
             state = "ok" if c["sig"] == sig else "stale"
         else:
@@ -1427,7 +1435,8 @@ async def get_summary(req: web.Request):
 # 要紧的（今天要做 / 压力很高）由 App 弹通知；当天的卡片第二天清空，只留收藏的；夜里吊坠不戴不算问题。
 db.executescript("""
 create table if not exists scene_ai(day text, a_ms integer, b_ms integer, sig text, body text, created_ms integer, primary key(day, a_ms));
-create table if not exists day_ai(day text primary key, sig text, body text, created_ms integer);
+create table if not exists day_ai(day text primary key, sig text, body text, created_ms integer, model text);
+create table if not exists period_ai(kind text, key text, sig text, body text, created_ms integer, model text, primary key(kind, key));
 create table if not exists cards(id integer primary key, day text, a_ms integer, b_ms integer, scene text, type text, title text, body text,
                                  quote text, better text, action text, score integer, urgent integer, urgent_why text, ctx text,
                                  state text default 'new', created_ms integer, updated_ms integer);
@@ -1437,6 +1446,9 @@ create table if not exists card_prefs(type text primary key, ignores integer def
 create table if not exists scene_fb(day text, a_ms integer, b_ms integer, ok integer, fix text, created_ms integer, primary key(day, a_ms));
 create table if not exists marks(device text, t_ms integer, note text, primary key(device, t_ms));
 """)
+if "model" not in {r[1] for r in db.execute("PRAGMA table_info(day_ai)").fetchall()}:
+    db.execute("ALTER TABLE day_ai ADD COLUMN model text")
+    db.commit()
 AI_BUSY = {}                       # 日期 → 正在跑的大脑任务
 SCENE_DONE_MS = 10 * 60_000        # 一段 10 分钟没有新东西，就算结束了
 CARD_MIN_LINES = 30                # 少于这么多句听得清的，不生成卡片
@@ -1578,9 +1590,11 @@ todo 和 followup 要写 due：说了什么时候就写成「YYYY-MM-DD HH:MM」
   conf 是「这真是一个值得留下的想法」的把握：随口一句、听不清、拿不准是不是视频或播客的声音，都要低于 0.6。
 完整的 JSON 是：{"cards":[...], "good": ..., "improve": ..., "line": ..., "sparks": [...]}"""
 
-DAY_SYSTEM = """根据用户一天里各段的会议与场景摘要（可能还有全天的睡眠、锻炼、日照、日历），写这一天的高密度复盘。简体中文，直接、具体，称呼「你」，不编造。
-每段的「数据」说明那段有什么：写着没有录音的段，判断只是推测，不要说那段在聊什么；重点提炼今天的核心工作推进、关键决策、未解阻塞与重要跟进，忽略吃饭闲聊和测试念稿。
-只回 JSON：{"headline": "一句话概括今天核心主线，36 字以内", "highlights": ["今天最值得记住的 3-6 条高密度进展、决策或待解风险，每条 30-75 字"], "body": "一天的精力与节奏状态，50 字以内", "tip": "明天最优先推进的 1-2 个具体动作，60 字以内"}"""
+DAY_SYSTEM = """根据用户一天里各段的会议与场景摘要（可能还有全天的睡眠、锻炼、日照、日历），做一次全局横向比较，写这一天的高密度复盘并精选出今天最核心的段落。简体中文，直接、具体，称呼「你」，不编造。
+规则：
+- 写着没有录音的段，判断只是推测，不要说那段在聊什么；忽略吃饭闲聊、走路、睡觉和测试念稿。
+- top_ids（极其重要）：请你横向对比今天所有带 id 的段落，强制只挑出 **最多 5 个** 今天最值得复盘的核心段落 id（整数，必须原样取自输入里的 id）。筛选标准：优先选做出关键决策/方案定调/里程碑收口、暴露高优风险或未解大卡点、或跨人对齐的段；同一项目若有多段连续排查/迭代，只挑最关键的 1–2 段收口或定调节点，不要把过程碎片全选进去。如果今天实质工作段本身不足 5 段，则只选真正有实质内容的段。
+只回 JSON：{"headline": "一句话概括今天核心主线，36 字以内", "highlights": ["今天最值得记住的 3-6 条高密度进展、决策或待解风险，每条 30-75 字"], "top_ids": [最多5个最核心段落的整数id], "body": "一天的精力与节奏状态，50 字以内", "tip": "明天最优先推进的 1-2 个具体动作，60 字以内"}"""
 
 
 def ai_rows(date):
@@ -1699,7 +1713,8 @@ async def think(app, date, force=False):
             p["trust"] = trust
             if trust == "none":
                 return
-            ended = not is_today or i < len(plan) - 1 or s["b"] < now - SCENE_DONE_MS
+            last_speech = max((r[2] for r in p["rows"]), default=s["b"])
+            ended = not is_today or i < len(plan) - 1 or min(s["b"], last_speech) < now - SCENE_DONE_MS
             if not ended and not force:
                 return
             async with sem:
@@ -1746,28 +1761,60 @@ async def think(app, date, force=False):
                 continue
             sb = (sums.get(a) or {}).get("body") or {}
             items.append({
+                "id": a,
                 "时间": f'{clock_of(a)}–{clock_of(p["s"]["b"])}',
                 "场景": scene_title(p["s"]),
+                "主题": sb.get("topic"),
                 "议题": sb.get("title") or (judged.get(a) or {}).get("body", {}).get("doing"),
                 "摘要": sb.get("gist"),
                 "要点": sb.get("points") or [],
                 "待办": sb.get("todos") or [],
                 "数据": TN.get(p.get("trust"), ""),
             })
+        for ag in ag_scenes_of(date):
+            a = ag["a"]
+            sb = (sums.get(a) or {}).get("body") or {}
+            if not sb:
+                continue
+            items.append({
+                "id": a,
+                "时间": f'{clock_of(a)}–{clock_of(ag["b"])}',
+                "场景": "Antigravity 对话",
+                "主题": sb.get("topic"),
+                "议题": sb.get("title") or ag.get("title"),
+                "摘要": sb.get("gist"),
+                "要点": sb.get("points") or [],
+                "待办": sb.get("todos") or [],
+                "数据": "Antigravity 完整对话记录",
+            })
+        items.sort(key=lambda x: x["id"])
         if items:
+            valid_ids = {it["id"] for it in items}
             da, db_ = day_bounds(date)
             ex = extra_signals(da, db_)
             whole = {k: ex[k] for k in ("sleep", "workout", "sun_min", "cal") if k in ex}
             if whole:
                 items = {"各段": items, "全天": whole}
             dsig = hashlib.sha1(json.dumps(items, ensure_ascii=False).encode()).hexdigest()[:16]
-            old = db.execute("select sig, created_ms from day_ai where day=?", (date,)).fetchone()
-            if not old or (old[0] != dsig and now - old[1] > 30 * 60_000):
+            old = db.execute("select sig, created_ms, model from day_ai where day=?", (date,)).fetchone()
+            if old and is_nightly(old[2]):
+                pass
+            elif not old or (old[0] != dsig and now - old[1] > 30 * 60_000):
                 try:
                     out = await llm_json(http, DAY_SYSTEM, json.dumps(items, ensure_ascii=False), 8000)
+                    top_ids = []
+                    for x in (out.get("top_ids") or []):
+                        try:
+                            xi = int(x)
+                            if xi in valid_ids and xi not in top_ids:
+                                top_ids.append(xi)
+                        except (TypeError, ValueError):
+                            pass
                     body = {"headline": str(out.get("headline") or ""), "highlights": [str(x) for x in (out.get("highlights") or [])][:6],
+                            "top_ids": top_ids[:5],
                             "body": out.get("body") or None, "tip": out.get("tip") or None}
-                    db.execute("insert or replace into day_ai values(?,?,?,?)", (date, dsig, json.dumps(body, ensure_ascii=False), int(time.time() * 1000)))
+                    db.execute("insert or replace into day_ai(day, sig, body, created_ms, model) values(?,?,?,?,?)",
+                               (date, dsig, json.dumps(body, ensure_ascii=False), int(time.time() * 1000), LLM_MODEL))
                     db.commit()
                 except Exception as e:                  # noqa: BLE001
                     log(f"大脑 {date} 一天一句话没写成：{e}")
@@ -1896,6 +1943,9 @@ async def get_scene(req: web.Request):
         return web.json_response({"error": "要 date 和 a"}, status=400)
     s = next((x for x in scenes_of(date) if x["a"] == a), None)
     if not s:
+        ag = ag_scene_at(date, a)
+        if ag:
+            return web.json_response(ag_scene_detail(date, ag), dumps=lambda o: json.dumps(o, ensure_ascii=False))
         return web.json_response({"error": "这一段找不到了"}, status=404)
     rows = scene_lines(s)
     summ = sum_rows(date).get(a)
@@ -2963,6 +3013,9 @@ async def get_lines(req: web.Request):
     except (KeyError, ValueError):
         return web.json_response({"error": "要 from 和 to（毫秒）"}, status=400)
     cols = "id,start_ms,end_ms,text,lang,who,spk,engine,pass,flags,conf"
+    src = q.get("source")
+    if src == "antigravity" or (src is None and q.get("desc") != "1" and db.execute("select 1 from ag_sessions where a_ms=? and b_ms=?", (a, b)).fetchone()):
+        return web.json_response(ag_lines_page(a, b, at, aid, limit), dumps=lambda o: json.dumps(o, ensure_ascii=False))
     if q.get("desc") == "1":
         rows = db.execute(f"select {cols} from utt where start_ms>=? and start_ms<? and end_ms-start_ms>=? order by start_ms desc, id desc limit ?", (a, b, min_dur, limit)).fetchall()
         return web.json_response({"lines": [line_out(r) for r in rows], "next": None}, dumps=lambda o: json.dumps(o, ensure_ascii=False))
@@ -3004,7 +3057,8 @@ async def get_day(req: web.Request):
         (select count(*)||'.'||coalesce(max(updated_ms),0) from cards where day=?3),
         (select count(*)||'.'||coalesce(max(updated_ms),0) from labels where b_ms>?1 and a_ms<?2),
         (select count(*)||'.'||coalesce(max(created_ms),0) from scene_v5 where day=?3),
-        (select count(*)||'.'||coalesce(max(updated_ms),0) from sparks where day=?3)""", (a, b, date)).fetchone()).encode()).hexdigest()[:20]
+        (select count(*)||'.'||coalesce(max(updated_ms),0) from sparks where day=?3),
+        (select count(*)||'.'||coalesce(max(updated_ms),0)||'.'||coalesce(sum(turns),0) from ag_sessions where day=?3)""", (a, b, date)).fetchone()).encode()).hexdigest()[:20]
     if req.query.get("rev") == rev:
         return web.json_response({"same": True, "rev": rev})
     rows = db.execute("select id,start_ms,end_ms,text,lang,who,spk,engine,pass,flags,conf from utt where start_ms>=? and start_ms<? order by start_ms, id", (a, b)).fetchall()
@@ -3076,6 +3130,14 @@ async def get_day(req: web.Request):
                        "guess": bool(x.get("guess")),
                        # 0.18（v5 今日页）：做得好 / 可改进 / 代表性原话 / 压力分 / 这段出了几条灵感（旧 App 不认，不影响）
                        "v5": v5_of(v5rows.get(x["a"]), x, hr, hr_t, nsp.get(x["a"], 0)) if not x["private"] else None})
+    for ag in ag_scenes_of(date):
+        c = cache.get(ag["a"])
+        scenes.append({"a": ag["a"], "b": ag["b"], "scene": "Antigravity", "place": ag["title"] or None, "title": "Antigravity", "source": "antigravity", "mode": None,
+                       "ai": c["body"]["title"] if c else (ag["title"] or "Antigravity 对话"),
+                       "judge": None, "summ": c["body"] if c else None, "fb": fbs.get(ag["a"]),
+                       "cov": {"audio": 1.0, "hr": 0.0, "phone": 1.0}, "trust": "full", "why": None,
+                       "cards": ncards.get(ag["a"], 0), "filled": False, "guess": False, "v5": None, "ag_turns": ag["turns"]})
+    scenes.sort(key=lambda s: s["a"])
     dayai = db.execute("select body from day_ai where day=?", (date,)).fetchone()
     if date != datetime.date.today().isoformat() and (any(x["judge"] is None and x["b"] - x["a"] >= 3 * 60_000 for x in scenes) or (not dayai and any(x["judge"] for x in scenes))):
         kick_think(req.app, date)                       # 翻看以前的一天：还没分析过的段在后台补上
@@ -3168,7 +3230,8 @@ async def get_days(_req):
     for key, q in (("sentences", f"select {day % 'start_ms'}, count(*) from utt group by 1"),
                    ("recorded_ms", f"select {day % 'start_ms'}, sum(end_ms-start_ms) from chunks group by 1"),
                    ("track", f"select {day % 't_ms'}, count(*) from track group by 1"),
-                   ("hr", f"select {day % 't_ms'}, count(*) from hr where kind='hr' group by 1")):
+                   ("hr", f"select {day % 't_ms'}, count(*) from hr where kind='hr' group by 1"),
+                   ("ag_sessions", "select day, count(*) from ag_sessions group by 1")):
         for d, n in db.execute(q).fetchall():
             out.setdefault(d, {})[key] = n
     return web.json_response({"days": out})
@@ -3793,8 +3856,10 @@ create table if not exists sparks(id integer primary key, created_ms integer, da
 create index if not exists sparks_c on sparks(created_ms);
 create index if not exists sparks_day on sparks(day, a_ms);
 create table if not exists insights(id integer primary key, gen integer, created_ms integer, sig text, tag text, span text, short text, title text,
-                                    sub text, evidence text, tip text, card_id integer, done integer default 0);
+                                    sub text, evidence text, tip text, card_id integer, done integer default 0, model text);
 """)
+if "model" not in {r[1] for r in db.execute("PRAGMA table_info(insights)").fetchall()}:
+    db.execute("ALTER TABLE insights ADD COLUMN model text")
 db.commit()
 
 SPARK_HI, SPARK_LO = 0.75, 0.45
@@ -4067,8 +4132,11 @@ async def make_insights(app, force=False):
             return
         cap = focus_prefs()["insight_cap"]
         sig = hashlib.sha1((json.dumps(m, ensure_ascii=False) + str(cap)).encode()).hexdigest()[:16]
-        last = db.execute("select sig, created_ms from insights order by gen desc limit 1").fetchone()
-        if last and not force and (last[0] == sig or time.time() * 1000 - last[1] < 3 * 3600_000):
+        last = db.execute("select sig, created_ms, model from insights where gen=(select max(gen) from insights) limit 1").fetchone()
+        now_ms = int(time.time() * 1000)
+        if last and not force and is_nightly(last[2]) and now_ms - last[1] < 20 * 3600_000:
+            return
+        if last and not force and (last[0] == sig or now_ms - last[1] < 3 * 3600_000):
             return
         out = await llm_json(app["http"], INSIGHT_SYSTEM.format(cap=cap), json.dumps(m, ensure_ascii=False), 6000, timeout=300)
         gen, now = int(time.time()), int(time.time() * 1000)
@@ -4076,12 +4144,12 @@ async def make_insights(app, force=False):
         for it in (out.get("insights") or [])[:cap]:
             tag = it.get("tag") if it.get("tag") in ("规律", "汇聚", "跟进") else "规律"
             cid = it.get("card_id") if tag == "跟进" and it.get("card_id") in ok_cards else None
-            db.execute("insert into insights(gen,created_ms,sig,tag,span,short,title,sub,evidence,tip,card_id) values(?,?,?,?,?,?,?,?,?,?,?)",
+            db.execute("insert into insights(gen,created_ms,sig,tag,span,short,title,sub,evidence,tip,card_id,model) values(?,?,?,?,?,?,?,?,?,?,?,?)",
                        (gen, now, sig, tag, str(it.get("span") or "")[:24], str(it.get("short") or it.get("title") or "")[:40], str(it.get("title") or "")[:80],
                         str(it.get("sub") or "")[:80], json.dumps([str(x)[:80] for x in (it.get("evidence") or [])][:3], ensure_ascii=False),
-                        (str(it["tip"])[:80] if it.get("tip") else None), cid))
+                        (str(it["tip"])[:80] if it.get("tip") else None), cid, LLM_MODEL))
         if not (out.get("insights") or []):           # 一条都没有也记一笔，免得马上又问
-            db.execute("insert into insights(gen,created_ms,sig,tag,title,done) values(?,?,?,'',null,1)", (gen, now, sig))
+            db.execute("insert into insights(gen,created_ms,sig,tag,title,done,model) values(?,?,?,'',null,1,?)", (gen, now, sig, LLM_MODEL))
         db.commit()
         log(f"洞察：{len(out.get('insights') or [])} 条")
     except Exception as e:                              # noqa: BLE001
@@ -4410,10 +4478,348 @@ async def put_focus(req: web.Request):
     return web.json_response(focus_prefs(), dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
 
+# ---------- Antigravity 对话上下文采集与蒸馏（与语音共用同一套 scene_sum / 今日时间流） ----------
+db.executescript("""
+create table if not exists ag_sessions(id text primary key, conv_id text, day text, a_ms integer, b_ms integer,
+                                       title text, turns integer, chars integer, sig text, updated_ms integer);
+create index if not exists ag_sessions_day on ag_sessions(day, a_ms);
+create table if not exists ag_lines(id integer primary key autoincrement, session_id text, step_index integer,
+                                    t_ms integer, role text, text text, unique(session_id, step_index));
+create index if not exists ag_lines_s on ag_lines(session_id, t_ms);
+""")
+db.commit()
+AG_BRAIN_DIR = os.path.expanduser(os.environ.get("YUYIN_AG_BRAIN", "~/.gemini/antigravity/brain"))
+AG_SUM_BUSY = set()
+AG_SUM_SYSTEM = """你在帮用户蒸馏整理他今天和 AI 助手（Antigravity）的对话上下文语料，归类到用户正在推进的项目/主题下，让他能 3 秒扫出核心进展、拍板决定、灵感和待办。
+规则：
+- 归类 topic：优先从用户给出的「关注主题」中匹配；若出现明确的新项目/大命题，主动提炼一个 2–8 字的 topic 名；纯零碎问答写「其他」。
+- 用通用、自然、直接的简体中文，不要自造分类前缀（不要写「背景：」「分歧：」「方案：」），只保留事实、结论、关键决策和卡点。
+- 在 gist 和 points 中，用 **关键词**（双星号）高亮每句话里最核心的 1–2 个词、结论或动作。
+- 写 1 句总览（gist，≤50 字）+ 3–6 条精炼要点（points，每条 20–45 字，涵盖核心推进、拍板结论、冒出的想法或踩坑）+ 明确待办（todos，每条 ≤28 字，没有就空数组）。
+- 称呼用户为「你」，不编造，忽略纯寒暄和工具执行噪音。
+只回一个 JSON：{"topic": "最匹配的关注主题名或新主题名", "title": "精炼议题标题，14 字以内", "tags": ["2-6 字关键词，2-3 个"], "gist": "一句话总览，带 1-2 处 **关键词** 高亮，50 字以内", "points": ["3-6 条精炼要点，每条 20-45 字，带 1-2 处 **关键词** 高亮"], "todos": ["做什么（28 字以内），没有就空数组"]}"""
+
+
+def _parse_iso_ms(s):
+    if not s or not isinstance(s, str):
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def _clean_ag_text(role, content):
+    if not content or not isinstance(content, str):
+        return ""
+    txt = content
+    if role == "me":
+        m = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", txt, re.S)
+        if m:
+            txt = m.group(1)
+        txt = re.sub(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", "", txt, flags=re.S)
+        txt = re.sub(r"<USER_SETTINGS_CHANGE>.*?</USER_SETTINGS_CHANGE>", "", txt, flags=re.S)
+    txt = re.sub(r"```[\s\S]*?```", "[代码块]", txt)
+    txt = re.sub(r"\n{3,}", "\n\n", txt).strip()
+    if len(txt) > 2000:
+        txt = txt[:2000] + "…"
+    return txt
+
+
+def _scan_antigravity_files(days=3):
+    """纯文件扫描：读取最近 N 天修改过的 Antigravity transcript.jsonl 并清洗分组（线程安全，不触碰 SQLite）。"""
+    if not os.path.isdir(AG_BRAIN_DIR):
+        return 0, []
+    cutoff = time.time() - max(1, days) * 86400
+    scanned, parsed = 0, []
+    try:
+        entries = list(os.scandir(AG_BRAIN_DIR))
+    except OSError as e:
+        log(f"读取 Antigravity 目录失败：{e}")
+        return 0, []
+    for ent in entries:
+        if not ent.is_dir():
+            continue
+        p = os.path.join(ent.path, ".system_generated", "logs", "transcript.jsonl")
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if st.st_mtime < cutoff:
+            continue
+        scanned += 1
+        conv_id = ent.name
+        by_day = {}
+        try:
+            with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                for raw in f:
+                    raw = raw.strip()
+                    if not raw:
+                        continue
+                    try:
+                        obj = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    typ = obj.get("type")
+                    if typ == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
+                        role = "me"
+                    elif typ == "PLANNER_RESPONSE":
+                        role = "other"
+                    else:
+                        continue
+                    txt = _clean_ag_text(role, obj.get("content"))
+                    if not txt:
+                        continue
+                    t_ms = _parse_iso_ms(obj.get("created_at"))
+                    if not t_ms:
+                        continue
+                    day = datetime.datetime.fromtimestamp(t_ms / 1000).strftime("%Y-%m-%d")
+                    step_idx = int(obj.get("step_index") or 0)
+                    by_day.setdefault(day, []).append((step_idx, t_ms, role, txt))
+        except OSError:
+            continue
+        for day, items in by_day.items():
+            items.sort(key=lambda x: (x[1], x[0]))
+            me_turns = sum(1 for x in items if x[2] == "me")
+            chars = sum(len(x[3]) for x in items)
+            # 过滤 subagent（me_turns==0）、自动化单轮任务和零碎一问一答（me_turns<2），只留大颗粒主会话
+            if me_turns < 2 or chars < 1500:
+                continue
+            parsed.append((conv_id, day, items, chars))
+    return scanned, parsed
+
+
+def _commit_antigravity(scanned, parsed):
+    """主线程写入 SQLite：增量更新 ag_sessions / ag_lines，并清理不符合大颗粒门槛的噪声记录。"""
+    updated, touched_days = 0, set()
+    now_ms = int(time.time() * 1000)
+    # 清理库里已存在但不满足大颗粒门槛（me_turns<2 或 chars<1500）的噪声片段
+    stale = db.execute("""select s.id, s.day, s.a_ms from ag_sessions s
+                          where s.chars < 1500 or (select count(*) from ag_lines l where l.session_id=s.id and l.role='me') < 2""").fetchall()
+    if stale:
+        for sid, sday, sa in stale:
+            db.execute("delete from ag_sessions where id=?", (sid,))
+            db.execute("delete from ag_lines where session_id=?", (sid,))
+            db.execute("delete from scene_sum where day=? and a_ms=?", (sday, sa))
+            touched_days.add(sday)
+        updated += len(stale)
+    for conv_id, day, items, chars in parsed:
+        sid = f"{conv_id}:{day}"
+        sig = hashlib.sha1("|".join(f"{x[0]}:{x[2]}:{len(x[3])}:{x[3][:40]}" for x in items).encode()).hexdigest()[:16]
+        old = db.execute("select sig, a_ms from ag_sessions where id=?", (sid,)).fetchone()
+        if old and old[0] == sig:
+            continue
+        a_ms = old[1] if old else items[0][1]
+        b_ms = max(a_ms + 60_000, items[-1][1])
+        if not old:
+            while db.execute("select 1 from ag_sessions where day=? and a_ms=? and id!=?", (day, a_ms, sid)).fetchone() or db.execute("select 1 from scene_sum where day=? and a_ms=?", (day, a_ms)).fetchone():
+                a_ms += 1
+                b_ms = max(b_ms, a_ms + 60_000)
+        first_user = next((x[3] for x in items if x[2] == "me"), items[0][3])
+        title = re.sub(r"\s+", " ", first_user).strip()[:24]
+        db.execute("insert or replace into ag_sessions values(?,?,?,?,?,?,?,?,?,?)",
+                   (sid, conv_id, day, a_ms, b_ms, title, len(items), chars, sig, now_ms))
+        db.executemany("insert or replace into ag_lines(session_id, step_index, t_ms, role, text) values(?,?,?,?,?)",
+                       [(sid, x[0], x[1], x[2], x[3]) for x in items])
+        updated += 1
+        touched_days.add(day)
+    if updated:
+        db.commit()
+        log(f"Antigravity 同步完成：扫描 {scanned} 个会话，更新 {updated} 条日片段")
+    return {"scanned": scanned, "updated": updated, "days": sorted(touched_days)}
+
+
+async def sync_antigravity_async(days=3):
+    scanned, parsed = await asyncio.to_thread(_scan_antigravity_files, days)
+    return _commit_antigravity(scanned, parsed)
+
+
+def ag_scenes_of(date):
+    rows = db.execute("select id, conv_id, a_ms, b_ms, title, turns, chars, sig, updated_ms from ag_sessions where day=? order by a_ms", (date,)).fetchall()
+    return [{"id": r[0], "conv_id": r[1], "a": r[2], "b": r[3], "title": r[4], "turns": r[5], "chars": r[6], "sig": r[7], "updated_ms": r[8]} for r in rows]
+
+
+def ag_scene_at(date, a_ms):
+    r = db.execute("select id, conv_id, a_ms, b_ms, title, turns, chars, sig, updated_ms from ag_sessions where day=? and a_ms=?", (date, a_ms)).fetchone()
+    if not r:
+        return None
+    return {"id": r[0], "conv_id": r[1], "a": r[2], "b": r[3], "title": r[4], "turns": r[5], "chars": r[6], "sig": r[7], "updated_ms": r[8]}
+
+
+def ag_scene_detail(date, ag):
+    lines = db.execute("select role, length(text) from ag_lines where session_id=?", (ag["id"],)).fetchall()
+    me_c = sum(l[1] for l in lines if l[0] == "me")
+    ai_c = sum(l[1] for l in lines if l[0] != "me")
+    tot = max(1, me_c + ai_c)
+    summ = sum_rows(date).get(ag["a"])
+    dur_min = max(1, round((ag["b"] - ag["a"]) / 60000))
+    signals = {"talk": {"n": ag["turns"], "unclear": 0, "min": dur_min,
+                        "share": {"我": round(me_c / tot * 100), "Antigravity": round(ai_c / tot * 100)}},
+               "hr": {"pts": [], "avg": None, "min": None, "max": None, "high": []},
+               "hrv": [], "base_hr": base_hr(), "move": {}, "sound": {}, "km": 0.0, "places": [], "route": []}
+    return {"cov": {"audio": 1.0, "hr": 0.0, "phone": 1.0}, "trust": "full", "why": None, "cards": [], "filled": False, "guess": False,
+            "a": ag["a"], "b": ag["b"], "title": "Antigravity", "scene": "Antigravity", "place": ag["title"] or None, "source": "antigravity", "mode": None,
+            "signals": signals, "judge": None, "summ": summ["body"] if summ else None, "fb": fb_rows(date).get(ag["a"])}
+
+
+def ag_lines_page(a, b, at, aid, limit):
+    s = db.execute("select id from ag_sessions where a_ms=? and b_ms=?", (a, b)).fetchone()
+    if not s:
+        s = db.execute("select id from ag_sessions where a_ms>=? and a_ms<=? order by abs(a_ms-?) limit 1", (a - 5000, a + 5000, a)).fetchone()
+    if not s:
+        return {"lines": [], "next": None}
+    sid = s[0]
+    if at is None:
+        rows = db.execute("select id, t_ms, role, text from ag_lines where session_id=? order by t_ms, id limit ?", (sid, limit + 1)).fetchall()
+    else:
+        rows = db.execute("select id, t_ms, role, text from ag_lines where session_id=? and (t_ms>? or (t_ms=? and id>?)) order by t_ms, id limit ?",
+                          (sid, at, at, aid, limit + 1)).fetchall()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    out = [{"id": r[0], "t": r[1], "text": r[3], "lang": "zh", "who": "me" if r[2] == "me" else "other",
+            "dur": 2000, "draft": False, "low": False, "spk": 0 if r[2] == "me" else 1, "hide": False, "conf": 1.0} for r in rows]
+    return {"lines": out, "next": f"{rows[-1][1]}:{rows[-1][0]}" if more and rows else None}
+
+
+async def summarize_ag_sessions(app, date, force=False):
+    if not llm_key() or date in AG_SUM_BUSY:
+        return 0
+    AG_SUM_BUSY.add(date)
+    written = 0
+    try:
+        now = int(time.time() * 1000)
+        cache = sum_rows(date)
+        todo = []
+        for ag in ag_scenes_of(date):
+            c = cache.get(ag["a"])
+            live = ag["b"] > now - FINAL_AFTER_MS
+            if not force and c and is_nightly(c.get("model")):
+                continue
+            if not force and c and (c["sig"] == ag["sig"] or (live and now - c["at"] < 15 * 60_000)):
+                continue
+            todo.append(ag)
+        if not todo:
+            return 0
+        sem = asyncio.Semaphore(2)
+        active_topics = [t["label"] for t in focus_prefs().get("topics", []) if t.get("on", True) and t.get("label")]
+        async def one(ag):
+            nonlocal written
+            async with sem:
+                lrows = db.execute("select t_ms, role, text from ag_lines where session_id=? order by t_ms, id", (ag["id"],)).fetchall()
+                body = "\n".join(f"{clock_of(t)} {'我' if r == 'me' else 'Antigravity'}：{txt}" for t, r, txt in lrows)
+                if len(body) > 40_000:
+                    body = body[:20_000] + f"\n……（中间省略 {len(body) - 40_000} 字）……\n" + body[-20_000:]
+                head = f"来源：Antigravity 对话\n日期：{date}\n时间：{clock_of(ag['a'])}–{clock_of(ag['b'])}\n轮数：{ag['turns']}\n"
+                if active_topics:
+                    head += "用户关注的项目主题（优先从中归类 topic）：" + "、".join(active_topics) + "\n"
+                try:
+                    out = await llm_json(app["http"], AG_SUM_SYSTEM, head + "\n" + body, 6000, timeout=180)
+                except Exception as e:                  # noqa: BLE001
+                    log(f"Antigravity 蒸馏 {date} {clock_of(ag['a'])} 失败：{e}")
+                    return
+                tags = [str(x).strip()[:12] for x in (out.get("tags") or []) if str(x).strip()][:3]
+                topic = str(out.get("topic") or "").strip().lstrip("#")[:20] or None
+                summ = {"topic": topic, "title": str(out.get("title") or ag["title"] or "Antigravity 对话")[:28], "tags": tags,
+                        "gist": str(out.get("gist") or "")[:120],
+                        "points": [str(x) for x in (out.get("points") or [])][:6],
+                        "todos": [str(x) for x in (out.get("todos") or [])][:8]}
+                db.execute("insert or replace into scene_sum values(?,?,?,?,?,?,?)",
+                           (date, ag["a"], ag["b"], ag["sig"], json.dumps(summ, ensure_ascii=False), LLM_MODEL, int(time.time() * 1000)))
+                db.commit()
+                written += 1
+        await asyncio.gather(*(one(ag) for ag in todo))
+        if written:
+            log(f"Antigravity 蒸馏 {date}：完成 {written} 个会话")
+    finally:
+        AG_SUM_BUSY.discard(date)
+    return written
+
+
+async def ag_syncer(app):
+    """后台每分钟增量同步本机 Antigravity 对话并蒸馏当天新语料。"""
+    await asyncio.sleep(5)
+    first = True
+    while True:
+        try:
+            res = await sync_antigravity_async(3 if first else 1)
+            first = False
+            days = set(res.get("days") or [])
+            days.add(datetime.date.today().isoformat())
+            for d in sorted(days, reverse=True):
+                await summarize_ag_sessions(app, d)
+        except Exception as e:                          # noqa: BLE001
+            log("Antigravity 同步出错：", repr(e))
+        await asyncio.sleep(60)
+
+
+async def post_ag_sync(req: web.Request):
+    """POST /v1/ag/sync[?days=3&force=0]：手动触发一次 Antigravity 语料同步与蒸馏。"""
+    days = max(1, min(30, int(req.query.get("days", 3))))
+    force = req.query.get("force") == "1"
+    res = await sync_antigravity_async(days)
+    today = datetime.date.today().isoformat()
+    target_days = sorted(set(res["days"]) | {today}, reverse=True)
+    distilled = 0
+    for d in target_days:
+        distilled += await summarize_ag_sessions(req.app, d, force=force)
+    return web.json_response({**res, "distilled": distilled, "today_count": len(ag_scenes_of(today))},
+                             dumps=lambda o: json.dumps(o, ensure_ascii=False))
+
+
+async def get_projects_timeline(req: web.Request):
+    """GET /v1/projects/timeline[?days=90]：把有效 topic 聚合成连续日期跨度（间隔 ≤ 3 天自动合为同一段横条），供系统日历同步。"""
+    days = max(7, min(365, int(req.query.get("days", 90))))
+    since = (datetime.date.today() - datetime.timedelta(days=days - 1)).isoformat()
+    rows = db.execute("select day, a_ms, body from scene_sum where day>=? order by day asc, a_ms asc", (since,)).fetchall()
+    by_topic = {}
+    for day, _a, raw in rows:
+        try:
+            body = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        tp = str(body.get("topic") or "").strip().lstrip("#")
+        if not tp or tp in ("日常", "其他"):
+            continue
+        title = str(body.get("title") or "").strip()
+        gist = str(body.get("gist") or "").replace("**", "").strip()
+        by_topic.setdefault(tp, {}).setdefault(day, []).append((title, gist))
+    spans = []
+    for tp, day_map in by_topic.items():
+        sorted_days = sorted(day_map.keys())
+        groups = []
+        for d in sorted_days:
+            dt = datetime.date.fromisoformat(d)
+            if groups and (dt - datetime.date.fromisoformat(groups[-1][-1])).days <= 3:
+                groups[-1].append(d)
+            else:
+                groups.append([d])
+        for g in groups:
+            start_day, end_day = g[0], g[-1]
+            span_days = (datetime.date.fromisoformat(end_day) - datetime.date.fromisoformat(start_day)).days + 1
+            active_days = len(g)
+            sessions = sum(len(day_map[d]) for d in g)
+            sid = hashlib.sha1(f"{tp}:{start_day}".encode()).hexdigest()[:12]
+            cal_title = f"{tp}（{active_days}天 · {sessions}段）" if active_days > 1 else f"{tp}（{sessions}段）"
+            note_lines = [f"项目：{tp}", f"跨度：{start_day} 至 {end_day}（活跃 {active_days} 天 / {sessions} 段）", ""]
+            for d in reversed(g[-7:]):
+                items = day_map[d]
+                brief = "；".join(t or gtxt[:24] for t, gtxt in items[:3] if t or gtxt)
+                if brief:
+                    note_lines.append(f"• {d[5:]}：{brief}")
+            note_lines.append("")
+            note_lines.append(f"[yuyin-project:{sid}]")
+            spans.append({"id": sid, "topic": tp, "start_day": start_day, "end_day": end_day,
+                          "active_days": active_days, "span_days": span_days, "sessions": sessions,
+                          "title": cal_title, "notes": "\n".join(note_lines)})
+    spans.sort(key=lambda x: (x["end_day"], x["sessions"]), reverse=True)
+    return web.json_response({"days": days, "spans": spans}, dumps=lambda o: json.dumps(o, ensure_ascii=False))
+
+
 async def on_start(app):
     app["http"] = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120))
     app["ingest_q"] = asyncio.Queue()
-    app["tasks"] = {asyncio.create_task(ingester(app)), asyncio.create_task(retention(app)), asyncio.create_task(finalizer(app)), asyncio.create_task(featurizer(app)), asyncio.create_task(analyst(app))}
+    app["tasks"] = {asyncio.create_task(ingester(app)), asyncio.create_task(retention(app)), asyncio.create_task(finalizer(app)), asyncio.create_task(featurizer(app)), asyncio.create_task(analyst(app)), asyncio.create_task(ag_syncer(app))}
     await refresh_me(app["http"])
 
 
@@ -4508,6 +4914,395 @@ def cli(argv):
         sys.exit("usage: yuyin_server.py [set-password | pair [url] | doctor]")
 
 
+REVIEW_DAY_SYSTEM = """你是用户的个人工作复盘助手。你会收到用户在某一天内按 #项目 分组的工作摘要。
+请做「提炼再提炼」的极简电报体日报，让人 3 秒扫出重点，严禁复述流水账！输出严格 JSON（禁止 Markdown 代码块）：
+{
+  "lead": "1 句定性今日最大推进（≤36 字，1–2 个核心词用 **加粗**）",
+  "projects": [
+    {
+      "id": "与输入完全一致的 #项目名（不带#）",
+      "progress": [{"d": "", "text": "1 条核心结果或关键数字（≤28 字，最多 2 条，核心词 **加粗**）"}],
+      "decision": "今日拍板结论（≤24 字，没有则为 null）",
+      "open": "未解卡点或待确认项（≤24 字，没有则为 null）"
+    }
+  ]
+}
+硬要求：宁短勿长、只留结论与数字、砍掉所有过程细节；projects 最多保留 5 个核心项目。"""
+
+REVIEW_WEEK_SYSTEM = """你是用户的个人工作复盘助手。你会收到用户在某一周内按 #项目 分组的工作摘要。
+请做「提炼再提炼」的极简电报体周报，让人 5 秒看清这周在忙啥，严禁堆砌流水账！输出严格 JSON（禁止 Markdown 代码块）：
+{
+  "lead": "1 句定性本周核心产出（≤45 字，2–3 个核心词用 **加粗**）",
+  "projects": [
+    {
+      "id": "与输入完全一致的 #项目名（不带#）",
+      "progress": [{"d": "MM/DD", "text": "核心结果与关键数字（≤28 字，最多 2 条，核心词 **加粗**）"}],
+      "decision": "本周拍板定调（≤24 字，没有则为 null）",
+      "open": "仍未解决的卡点（≤24 字，没有则为 null）"
+    }
+  ]
+}
+硬要求：只基于事实归纳、宁短勿长、砍掉过程细节，每条一眼扫完；projects 按输入顺序最多保留 5 个。"""
+
+REVIEW_MONTH_SYSTEM = """你是用户的个人工作复盘助手。你会收到用户在某一个月内按 #项目 分组的工作摘要。
+请做「提炼再提炼」的极简电报体月报，输出严格 JSON（禁止 Markdown 代码块）：
+{
+  "lead": "1 句定性本月主线与最大转折（≤50 字，2–3 个核心词用 **加粗**）",
+  "projects": [
+    {
+      "id": "与输入完全一致的 #项目名（不带#）",
+      "arc": "3 个极短阶段词用 → 串联本月演进（≤35 字）",
+      "deliverables": ["本月关键交付或定调结论（≤28 字，最多 2 条，核心词 **加粗**）"],
+      "carryover": "下月延续重点（≤24 字，没有则为 null）"
+    }
+  ]
+}
+硬要求：只基于事实归纳、极度精炼、严禁流水账；projects 按输入顺序最多保留 5 个。"""
+
+_NON_WORK_TOPICS = {"日常", "生活", "闲聊", "其他", "未分类"}
+
+
+def _review_rows(start_day, end_day):
+    rows = db.execute(
+        "select day, a_ms, body from scene_sum where day >= ? and day <= ? order by day asc, a_ms asc",
+        (start_day, end_day),
+    ).fetchall()
+    out = []
+    for day, a_ms, raw in rows:
+        try:
+            d = json.loads(raw)
+        except Exception:
+            continue
+        title = str(d.get("title") or "").strip()
+        gist = str(d.get("gist") or "").strip()
+        if not title and not gist:
+            continue
+        if title in ("睡眠", "睡觉") or gist.startswith("整晚睡眠") or "无工作议题" in gist:
+            continue
+        topic = str(d.get("topic") or "").strip().lstrip("#") or "未分类"
+        if topic in _NON_WORK_TOPICS:
+            continue
+        pts = [str(x).strip() for x in (d.get("points") or []) if str(x).strip()]
+        todos = [str(x).strip() for x in (d.get("todos") or []) if str(x).strip()]
+        out.append({"day": day, "a_ms": a_ms, "topic": topic, "title": title, "gist": gist, "points": pts[:3], "todos": todos[:2]})
+    return out
+
+
+async def get_review_calendar(req):
+    month = (req.query.get("month") or datetime.date.today().strftime("%Y-%m")).strip()
+    try:
+        y, m = [int(x) for x in month.split("-")[:2]]
+        first = datetime.date(y, m, 1)
+        nxt = datetime.date(y + (1 if m == 12 else 0), 1 if m == 12 else m + 1, 1)
+        last = nxt - datetime.timedelta(days=1)
+    except Exception:
+        return web.json_response({"error": "invalid month"}, status=400)
+    rows = _review_rows(first.isoformat(), last.isoformat())
+    days = {}
+    proj_totals = {}
+    for r in rows:
+        dd = days.setdefault(r["day"], {"total": 0, "topics": {}})
+        dd["total"] += 1
+        dd["topics"][r["topic"]] = dd["topics"].get(r["topic"], 0) + 1
+        proj_totals[r["topic"]] = proj_totals.get(r["topic"], 0) + 1
+    projects = [{"id": k, "segs": v} for k, v in sorted(proj_totals.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return web.json_response({
+        "month": f"{y:04d}-{m:02d}",
+        "days": days,
+        "projects": projects,
+        "active_days": len(days),
+        "total_segs": len(rows),
+    })
+
+
+def _group_projects(rows):
+    groups = {}
+    for r in rows:
+        g = groups.setdefault(r["topic"], {"id": r["topic"], "rows": [], "days": set(), "weeks": set()})
+        g["rows"].append(r)
+        g["days"].add(r["day"])
+        try:
+            g["weeks"].add(datetime.date.fromisoformat(r["day"]).isocalendar()[1])
+        except Exception:
+            pass
+    total = max(1, len(rows))
+    ordered = sorted(groups.values(), key=lambda g: (-len(g["rows"]), g["id"]))
+    stats = []
+    for g in ordered:
+        segs = len(g["rows"])
+        stats.append({
+            "id": g["id"],
+            "segs": segs,
+            "days": len(g["days"]),
+            "weeks": len(g["weeks"]),
+            "pct": round(segs * 100 / total),
+            "rows": g["rows"],
+        })
+    return stats
+
+
+def _fallback_period(kind, key, title, rng, rows, stats):
+    if not rows:
+        return {"kind": kind, "key": key, "title": title, "range": rng, "total_segs": 0, "active_days": 0, "lead": "", "projects": []}
+    active_days = len({r["day"] for r in rows})
+    top_names = "、".join(f"#{s['id']}" for s in stats[:3])
+    lead = f"共沉淀 **{len(rows)} 段**有效工作，主要集中在 {top_names}。"
+    projects = []
+    for s in stats[:8]:
+        items = [{"d": r["day"][5:].replace("-", "/"), "text": r["gist"] or r["title"]} for r in reversed(s["rows"])][:3]
+        todos = [t for r in s["rows"] for t in r["todos"]]
+        p = {"id": s["id"], "segs": s["segs"], "days": s["days"], "weeks": s["weeks"], "pct": s["pct"], "progress": items}
+        if kind == "month":
+            p["arc"] = " → ".join(dict.fromkeys([r["title"] for r in s["rows"] if r["title"]][:3]))
+            p["deliverables"] = [it["text"] for it in items]
+            p["carryover"] = todos[0] if todos else None
+        else:
+            p["decision"] = None
+            p["open"] = todos[0] if todos else None
+        projects.append(p)
+    return {"kind": kind, "key": key, "title": title, "range": rng, "total_segs": len(rows), "active_days": active_days, "lead": lead, "projects": projects}
+
+
+async def get_review_report(req):
+    kind = (req.query.get("kind") or "day").strip()
+    key = (req.query.get("key") or datetime.date.today().isoformat()).strip()
+    refresh = req.query.get("refresh") == "1"
+
+    if kind == "day":
+        start_day = end_day = key
+        try:
+            dt = datetime.date.fromisoformat(key)
+            title = f"{dt.month} 月 {dt.day} 日"
+            rng = key
+        except Exception:
+            return web.json_response({"error": "invalid day"}, status=400)
+    elif kind == "week":
+        parts = key.split("..")
+        if len(parts) != 2:
+            return web.json_response({"error": "week key must be YYYY-MM-DD..YYYY-MM-DD"}, status=400)
+        start_day, end_day = parts[0].strip(), parts[1].strip()
+        try:
+            d1, d2 = datetime.date.fromisoformat(start_day), datetime.date.fromisoformat(end_day)
+            wk_num = d1.isocalendar()[1]
+            title = f"W{wk_num}"
+            rng = f"{d1.month:02d}/{d1.day:02d} – {d2.month:02d}/{d2.day:02d}"
+        except Exception:
+            return web.json_response({"error": "invalid week range"}, status=400)
+    elif kind == "month":
+        try:
+            y, m = [int(x) for x in key.split("-")[:2]]
+            d1 = datetime.date(y, m, 1)
+            d2 = datetime.date(y + (1 if m == 12 else 0), 1 if m == 12 else m + 1, 1) - datetime.timedelta(days=1)
+            start_day, end_day = d1.isoformat(), d2.isoformat()
+            title = f"{y} 年 {m} 月"
+            rng = f"{y:04d}-{m:02d}"
+        except Exception:
+            return web.json_response({"error": "invalid month"}, status=400)
+    else:
+        return web.json_response({"error": "invalid kind"}, status=400)
+
+    rows = _review_rows(start_day, end_day)
+    stats = _group_projects(rows)
+    if not rows:
+        return web.json_response(_fallback_period(kind, key, title, rng, rows, stats))
+
+    sig = hashlib.sha1(json.dumps(["v2", kind, [(r["day"], r["a_ms"], r["topic"], r["title"]) for r in rows]], ensure_ascii=False).encode()).hexdigest()[:16]
+    old = db.execute("select sig, body from period_ai where kind=? and key=?", (kind, key)).fetchone()
+    if old and old[0] == sig and not refresh:
+        try:
+            return web.json_response(json.loads(old[1]))
+        except Exception:
+            pass
+
+    if not llm_key():
+        return web.json_response(_fallback_period(kind, key, title, rng, rows, stats))
+
+    payload = {
+        "周期": f"{title} ({start_day} ~ {end_day})",
+        "活跃天数": len({r["day"] for r in rows}),
+        "总有效段数": len(rows),
+        "按项目汇总": [
+            {
+                "项目": s["id"],
+                "段数": s["segs"],
+                "占比": f"{s['pct']}%",
+                "活跃天数": s["days"],
+                "记录": [{"日期": r["day"][5:], "标题": r["title"], "摘要": r["gist"], "要点": r["points"][:2], "待办": r["todos"][:1]} for r in s["rows"][-15:]],
+            }
+            for s in stats[:5]
+        ],
+    }
+    sys_prompt = REVIEW_DAY_SYSTEM if kind == "day" else (REVIEW_WEEK_SYSTEM if kind == "week" else REVIEW_MONTH_SYSTEM)
+    try:
+        out = await llm_json(req.app["http"], sys_prompt, json.dumps(payload, ensure_ascii=False), 8000, timeout=180)
+        ai_by_id = {str(p.get("id") or "").lstrip("#"): p for p in (out.get("projects") or []) if isinstance(p, dict)}
+        merged = []
+        for s in stats[:5]:
+            ap = ai_by_id.get(s["id"]) or {}
+            item = {"id": s["id"], "segs": s["segs"], "days": s["days"], "weeks": s["weeks"], "pct": s["pct"]}
+            if kind == "month":
+                item["arc"] = str(ap.get("arc") or "")
+                item["deliverables"] = [str(x) for x in (ap.get("deliverables") or []) if str(x).strip()][:2]
+                item["carryover"] = str(ap.get("carryover")).strip() if ap.get("carryover") else None
+                item["progress"] = []
+            else:
+                prog = []
+                for x in (ap.get("progress") or [])[:2]:
+                    if isinstance(x, dict) and x.get("text"):
+                        prog.append({"d": str(x.get("d") or ""), "text": str(x.get("text"))})
+                if not prog:
+                    prog = [{"d": r["day"][5:].replace("-", "/"), "text": r["title"] or r["gist"]} for r in reversed(s["rows"])][:2]
+                item["progress"] = prog
+                item["decision"] = str(ap.get("decision")).strip() if ap.get("decision") else None
+                item["open"] = str(ap.get("open")).strip() if ap.get("open") else None
+            merged.append(item)
+        result = {
+            "kind": kind, "key": key, "title": title, "range": rng,
+            "total_segs": len(rows), "active_days": len({r["day"] for r in rows}),
+            "lead": str(out.get("lead") or ""), "projects": merged,
+        }
+        db.execute("insert or replace into period_ai(kind, key, sig, body, created_ms, model) values(?,?,?,?,?,?)",
+                   (kind, key, sig, json.dumps(result, ensure_ascii=False), int(time.time() * 1000), LLM_MODEL))
+        db.commit()
+        return web.json_response(result)
+    except Exception as e:
+        log(f"回顾 {kind} {key} 生成失败，回退本地聚合：{e}")
+        return web.json_response(_fallback_period(kind, key, title, rng, rows, stats))
+
+
+_STAGE_LABELS = {1: "待传", 2: "识别中", 3: "待整理", 4: "快整理", 5: "已入库"}
+
+
+async def get_recordings_pipeline(req):
+    date = (req.query.get("date") or datetime.date.today().isoformat()).strip()
+    try:
+        a, b = day_bounds(date)
+    except Exception:
+        return web.json_response({"error": "invalid date"}, status=400)
+
+    # 1. Voice recording sessions (grouped contiguous chunks with gap <= 5 min)
+    ch_rows = db.execute(
+        "select start_ms, end_ms from chunks where start_ms>=? and start_ms<? order by start_ms asc",
+        (a, b),
+    ).fetchall()
+    voice_blocks = []
+    for s, e in ch_rows:
+        dur = max(0, e - s)
+        if not voice_blocks or s - voice_blocks[-1][1] > 5 * 60_000:
+            voice_blocks.append([s, e, dur])
+        else:
+            voice_blocks[-1][1] = max(voice_blocks[-1][1], e)
+            voice_blocks[-1][2] += dur
+
+    sum_rows_all = db.execute(
+        "select a_ms, b_ms, model, body from scene_sum where day=? order by a_ms asc",
+        (date,),
+    ).fetchall()
+    parsed_sums = []
+    for sa, sb, sm, raw in sum_rows_all:
+        try:
+            d = json.loads(raw)
+        except Exception:
+            d = {}
+        parsed_sums.append((sa, sb, sm or "", d))
+
+    items = []
+    total_voice_ms = 0
+    for s, e, dur_ms in voice_blocks:
+        utt_row = db.execute(
+            "select count(*), coalesce(sum(case when pass>=2 then 1 else 0 end),0) from utt where start_ms>=? and start_ms<=?",
+            (s, e + 60_000),
+        ).fetchone()
+        utt_n, p2_n = utt_row[0], utt_row[1]
+        if dur_ms < 20_000 and utt_n == 0:
+            continue
+        total_voice_ms += dur_ms
+        # Find best overlapping non-AG scene_sum
+        overlaps = [ps for ps in parsed_sums if ps[1] >= s and ps[0] <= e]
+        best = overlaps[-1] if overlaps else None
+        if best:
+            stage = 5 if is_nightly(best[2]) else 4
+            topic = str(best[3].get("topic") or "").strip().lstrip("#")
+            title_raw = str(best[3].get("title") or "").strip()
+            title = (f"#{topic} · {title_raw}" if topic and title_raw else (title_raw or topic or "已整理语音"))
+        elif utt_n > 0:
+            stage = 3 if p2_n > 0 else 2
+            title = f"已转写 {utt_n} 句原话，等待封段整理" if stage == 3 else f"语音识别中（已出 {utt_n} 句初稿）"
+        else:
+            stage = 2
+            title = "已同步到 Mac，等待本地语音识别"
+        dur_min = max(1, round(dur_ms / 60_000))
+        items.append({
+            "id": f"voice:{s}",
+            "source": "voice",
+            "start_ms": s,
+            "end_ms": e,
+            "start": clock_of(s),
+            "end": clock_of(e),
+            "dur_min": dur_min,
+            "metric_val": dur_min,
+            "metric_unit": "分钟",
+            "sub_metric": f"{utt_n} 句" if utt_n else "",
+            "stage": stage,
+            "stage_label": _STAGE_LABELS[stage],
+            "title": title,
+        })
+
+    # 2. Antigravity sessions
+    ag_rows = db.execute(
+        "select id, a_ms, b_ms, title, turns from ag_sessions where day=? order by a_ms asc",
+        (date,),
+    ).fetchall()
+    sum_by_a = {ps[0]: ps for ps in parsed_sums}
+    ag_count = 0
+    for aid, s, e, raw_title, turns in ag_rows:
+        if not s:
+            continue
+        ag_count += 1
+        ps = sum_by_a.get(s)
+        if ps:
+            stage = 5 if is_nightly(ps[2]) else 4
+            topic = str(ps[3].get("topic") or "").strip().lstrip("#")
+            t = str(ps[3].get("title") or "").strip()
+            title = f"#{topic} · {t}" if topic and t else (t or raw_title or "Antigravity 对话")
+        else:
+            stage = 3
+            title = (raw_title or "Antigravity 对话")[:32]
+        dur_min = max(1, round(max(0, (e or s) - s) / 60_000))
+        t_val = turns or 1
+        items.append({
+            "id": f"ag:{aid}",
+            "source": "ag",
+            "start_ms": s,
+            "end_ms": e or s,
+            "start": clock_of(s),
+            "end": clock_of(e or s),
+            "dur_min": dur_min,
+            "metric_val": t_val,
+            "metric_unit": "轮",
+            "sub_metric": f"{dur_min} 分钟" if dur_min >= 2 else "",
+            "stage": stage,
+            "stage_label": _STAGE_LABELS[stage],
+            "title": title,
+        })
+
+    items.sort(key=lambda x: x["start_ms"])
+    stage_counts = {str(k): 0 for k in range(1, 6)}
+    for it in items:
+        stage_counts[str(it["stage"])] += 1
+    inflight = sum(1 for it in items if it["stage"] < 5)
+    archived = sum(1 for it in items if it["stage"] == 5)
+    return web.json_response({
+        "date": date,
+        "total_voice_min": round(total_voice_ms / 60_000),
+        "total_ag_count": ag_count,
+        "inflight_count": inflight,
+        "archived_count": archived,
+        "stage_counts": stage_counts,
+        "items": items,
+    })
+
+
 def main():
     if len(sys.argv) > 1:
         return cli(sys.argv[1:])
@@ -4539,7 +5334,10 @@ def main():
                     web.get("/v1/sparks", get_sparks), web.post("/v1/sparks", post_spark), web.post("/v1/sparks/synthesize", post_sparks_synthesize),
                     web.post("/v1/sparks/rescue/{id}", post_spark_rescue), web.post("/v1/sparks/{id}", post_spark_update),
                     web.post("/v1/ask", post_ask), web.get("/v1/observability/today", get_observability),
-                    web.get("/v1/prefs/focus", get_focus), web.put("/v1/prefs/focus", put_focus), web.get("/v1/marks", get_marks)])
+                    web.get("/v1/prefs/focus", get_focus), web.put("/v1/prefs/focus", put_focus), web.get("/v1/marks", get_marks),
+                    web.post("/v1/ag/sync", post_ag_sync), web.get("/v1/projects/timeline", get_projects_timeline),
+                    web.get("/v1/review/calendar", get_review_calendar), web.get("/v1/review/report", get_review_report),
+                    web.get("/v1/recordings/pipeline", get_recordings_pipeline)])
     bind = os.environ.get("YUYIN_BIND", "0.0.0.0")
     hosts = [h.strip() for h in bind.split(",") if h.strip()] if "," in bind else bind
     log(f"余音服务 {VERSION} 启动：{bind}:{PORT}，数据在 {DATA}，转写走 {ASR}（备用 {VOICE}）")
