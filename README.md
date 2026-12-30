@@ -19,19 +19,19 @@
 <table>
   <tr>
     <td align="center"><img src="docs/media/freeclip-open.png" width="185" alt="Record: 3D FreeClip 2 charging case"></td>
-    <td align="center"><img src="docs/media/freeclip-today.png" width="185" alt="Today: project topic timeline"></td>
-    <td align="center"><img src="docs/media/freeclip-ideas.png" width="185" alt="Ideas: curated card library"></td>
-    <td align="center"><img src="docs/media/freeclip-settings.png" width="185" alt="Settings: unified dark native UI"></td>
+    <td align="center"><img src="docs/media/freeclip-today.png" width="185" alt="Today: project topic timeline and Top 5 focus"></td>
+    <td align="center"><img src="docs/media/freeclip-review.png" width="185" alt="Review: spatial heatmap calendar and project weekly/monthly reports"></td>
+    <td align="center"><img src="docs/media/freeclip-pipeline.png" width="185" alt="Pipeline: dual-source voice and AI conversation Bento progress"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Record</b> · 3D FreeClip 2</sub></td>
-    <td align="center"><sub><b>Today</b> · Topic Filter</sub></td>
-    <td align="center"><sub><b>Ideas</b> · Segment Pin</sub></td>
-    <td align="center"><sub><b>Settings</b> · Unified 20pt</sub></td>
+    <td align="center"><sub><b>Today</b> · Slow Top-5</sub></td>
+    <td align="center"><sub><b>Review</b> · Heatmap & Reports</sub></td>
+    <td align="center"><sub><b>Pipeline</b> · Dual-Source Bento</sub></td>
   </tr>
 </table>
 
-<sub>Built-in demo data screenshots on iPhone — people and events are fictional. Based on <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a>, redesigned around HUAWEI FreeClip 2 capture, unified pure-black 20pt Apple-native cards, project topic clustering, inline keyword highlighting, one-tap whole-segment pinning, async server ingestion, and Tailscale / wired USB sync.</sub>
+<sub>Built-in demo data screenshots — people and projects are fictional. Based on <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a>, redesigned around HUAWEI FreeClip 2 capture with Dynamic Island Live Activities, unified pure-black 20pt Apple-native cards, fast/slow dual-track distillation, global Top-5 focus filtering, a spatial heatmap Review calendar (daily/weekly/monthly project reports), a dual-source Bento pipeline monitor, async server ingestion, and Tailscale / wired USB sync.</sub>
 
 </div>
 

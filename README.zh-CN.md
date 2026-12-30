@@ -19,19 +19,19 @@
 <table>
   <tr>
     <td align="center"><img src="docs/media/freeclip-open.png" width="185" alt="录音：三维 FreeClip 2 耳机盒"></td>
-    <td align="center"><img src="docs/media/freeclip-today.png" width="185" alt="今日：项目主题粗筛与关键词高亮"></td>
-    <td align="center"><img src="docs/media/freeclip-ideas.png" width="185" alt="灵感：整段收藏与统一大卡片"></td>
-    <td align="center"><img src="docs/media/freeclip-settings.png" width="185" alt="设置：统一 20pt 圆角与整齐图标"></td>
+    <td align="center"><img src="docs/media/freeclip-today.png" width="185" alt="今日：项目主题粗筛与全局 Top 5 重点"></td>
+    <td align="center"><img src="docs/media/freeclip-review.png" width="185" alt="回顾：空间耦合热力日历与按项目周月报"></td>
+    <td align="center"><img src="docs/media/freeclip-pipeline.png" width="185" alt="全部记录：录音与对话紫蓝双源 Bento 进度"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>录音</b> · 三维 FreeClip 2</sub></td>
-    <td align="center"><sub><b>今日</b> · 项目主题粗筛</sub></td>
-    <td align="center"><sub><b>灵感</b> · 整段收藏库</sub></td>
-    <td align="center"><sub><b>设置</b> · 统一 20pt 卡片</sub></td>
+    <td align="center"><sub><b>今日</b> · 慢思考 Top 5</sub></td>
+    <td align="center"><sub><b>回顾</b> · 热力日历与周月报</sub></td>
+    <td align="center"><sub><b>全部记录</b> · 双源进度矩阵</sub></td>
   </tr>
 </table>
 
-<sub>以上为 App 内置演示数据实机截图（人和事均为虚构，不含任何真实录音或个人信息）。本项目基于 <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a> 深度重构，围绕 <b>HUAWEI FreeClip 2</b> 打造统一纯黑 20pt 苹果原生界面，支持项目主题自动聚合、正文关键词高亮、整段一键摘入灵感库、服务端异步秒收与 Tailscale / 有线 USB 同步。</sub>
+<sub>以上为内置演示数据界面预览（项目与事件均为虚构，不含任何真实录音或个人信息）。本项目基于 <a href="https://github.com/leemingynng-create/yuyin">leemingynng-create/yuyin</a> 深度重构，围绕 <b>HUAWEI FreeClip 2</b> 打造统一纯黑 20pt 苹果原生界面，支持灵动岛实时状态、快慢双轨蒸馏、慢思考全天 Top 5 重点筛选、空间耦合「回顾」热力日历（按项目生成日/周/月报）、录音与 AI 对话双源 Bento 进度矩阵、服务端异步秒收与 Tailscale / 有线 USB 同步。</sub>
 
 </div>
 
