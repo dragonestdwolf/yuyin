@@ -168,6 +168,21 @@ struct ReviewView: View {
             }
             .task(id: monthKey) { await loadCalendar() }
             .task(id: reportEndpoint) { await loadReport(refresh: false) }
+            .onReceive(NotificationCenter.default.publisher(for: .tourCommand)) { n in
+                guard let cmd = n.object as? String else { return }
+                if cmd == "reviewWeek", let last = weekRows.last {
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        scope = .week(start: last.start, end: last.end, weekNum: last.weekNum)
+                    }
+                } else if cmd == "reviewMonth" {
+                    let c = cal.dateComponents([.year, .month], from: displayMonth)
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        scope = .month(year: c.year ?? 2026, month: c.month ?? 12)
+                    }
+                } else if cmd == "reviewFilter", let firstProj = projectIds.first {
+                    withAnimation(.easeInOut(duration: 0.3)) { selectedProject = firstProj }
+                }
+            }
             .refreshable {
                 await loadCalendar()
                 await loadReport(refresh: true)
@@ -624,7 +639,7 @@ struct ReviewView: View {
                 if let carry = p.carryover, !carry.isEmpty {
                     HStack(alignment: .top, spacing: 8) {
                         Circle().fill(V5.amber).frame(width: 5, height: 5).padding(.top, 7)
-                        richText("**下月延续：**\(carry)", size: 13, tint: hexColor(0xE6D2A2))
+                        (Text("下月延续：").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white) + richText(carry, size: 13, tint: hexColor(0xE6D2A2)))
                     }
                     .padding(.top, 2)
                 }
@@ -649,14 +664,14 @@ struct ReviewView: View {
                     if let dec = p.decision, !dec.isEmpty {
                         HStack(alignment: .top, spacing: 8) {
                             Circle().fill(V5.accent).frame(width: 5, height: 5).padding(.top, 7)
-                            richText("**\(kind == "week" ? "本周定调" : "拍板")：**\(dec)", size: 13)
+                            (Text("\(kind == "week" ? "本周定调" : "拍板")：").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white) + richText(dec, size: 13))
                         }
                         .padding(.top, 2)
                     }
                     if let open = p.open, !open.isEmpty {
                         HStack(alignment: .top, spacing: 8) {
                             Circle().fill(V5.amber).frame(width: 5, height: 5).padding(.top, 7)
-                            richText("**\(kind == "week" ? "未解卡点" : "待跟进")：**\(open)", size: 13, tint: hexColor(0xE6D2A2))
+                            (Text("\(kind == "week" ? "未解卡点" : "待跟进")：").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white) + richText(open, size: 13, tint: hexColor(0xE6D2A2)))
                         }
                     }
                 }

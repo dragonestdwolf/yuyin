@@ -851,5 +851,10 @@ struct Journal: View {
         .background(Color.black.ignoresSafeArea()).tint(.white)
         .sheet(isPresented: $history) { PipelineView().tint(V5.accent) }
         .sheet(isPresented: $pairing) { LinkSheet().tint(.blue) }
+        .onReceive(NotificationCenter.default.publisher(for: .tourCommand)) { n in
+            guard let cmd = n.object as? String else { return }
+            if cmd == "openPipeline" { history = true }
+            else if cmd == "closePipeline" { history = false }
+        }
     }
 }

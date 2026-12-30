@@ -102,6 +102,56 @@ struct RootView: View {
                 }
             }
             if args.contains("-tour") { Task { for t in [1, 2, 3, 1] { try? await Task.sleep(nanoseconds: 3_400_000_000); withAnimation { app.tab = t } } } }   // 录演示用：每 3.4 秒换一栏，最后回到第一栏
+            if Config.demo && args.contains("-record-tour") {
+                Task { @MainActor in
+                    let dir = SnapTool.docs.appending(path: "tour")
+                    try? FileManager.default.removeItem(at: dir)
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    app.tab = 0; previewOpen = false
+                    try? await Task.sleep(for: .milliseconds(700))
+                    var recording = true
+                    let capture = Task { @MainActor in
+                        var idx = 0
+                        while recording && idx < 220 {
+                            if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                               let win = scene.keyWindow {
+                                let fmt = UIGraphicsImageRendererFormat()
+                                fmt.scale = 1.5
+                                let img = UIGraphicsImageRenderer(bounds: win.bounds, format: fmt).image { _ in
+                                    win.drawHierarchy(in: win.bounds, afterScreenUpdates: false)
+                                }
+                                if let jpg = img.jpegData(compressionQuality: 0.86) {
+                                    try? jpg.write(to: dir.appending(path: String(format: "f_%04d.jpg", idx)))
+                                    idx += 1
+                                }
+                            }
+                            try? await Task.sleep(for: .milliseconds(80))
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(900))
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) { previewOpen = true }
+                    try? await Task.sleep(for: .milliseconds(1900))
+                    NotificationCenter.default.post(name: .tourCommand, object: "openPipeline")
+                    try? await Task.sleep(for: .milliseconds(2200))
+                    NotificationCenter.default.post(name: .tourCommand, object: "closePipeline")
+                    try? await Task.sleep(for: .milliseconds(650))
+                    withAnimation { app.tab = 1 }
+                    try? await Task.sleep(for: .milliseconds(1900))
+                    withAnimation { app.tab = 2 }
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    NotificationCenter.default.post(name: .tourCommand, object: "reviewWeek")
+                    try? await Task.sleep(for: .milliseconds(1600))
+                    NotificationCenter.default.post(name: .tourCommand, object: "reviewMonth")
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    NotificationCenter.default.post(name: .tourCommand, object: "reviewFilter")
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    withAnimation { app.tab = 0; previewOpen = false }
+                    try? await Task.sleep(for: .milliseconds(900))
+                    recording = false
+                    await capture.value
+                    try? Data("ok".utf8).write(to: dir.appending(path: "done.txt"))
+                }
+            }
             if let i = args.firstIndex(of: "-pair"), i + 1 < args.count { Task { notice = await link.pair(link: args[i + 1]); app.tab = 3 } }
         }
         .onOpenURL { url in                                   // yuyin://resume | yuyin://yield | yuyin://pair?u=…&c=…
@@ -119,6 +169,10 @@ struct RootView: View {
         }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
     }
+}
+
+extension Notification.Name {
+    static let tourCommand = Notification.Name("yuyin.tourCommand")
 }
 
 struct Card<Content: View>: View {
